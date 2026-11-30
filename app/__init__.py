@@ -273,6 +273,17 @@ def create_app(config_class=Config):
                     response.headers['X-CRM-Worker-Cache'] = hashlib.sha256(identity.encode()).hexdigest()
             else:
                 response.headers['X-CRM-Worker-Cache'] = 'clear'
+        started_at = getattr(g, "request_started_at", None)
+        if started_at is not None and not is_static_asset:
+            elapsed_ms = max(0, round((time.perf_counter() - started_at) * 1000, 1))
+            response.headers.add("Server-Timing", f"app;dur={elapsed_ms}")
+            if elapsed_ms >= 2000:
+                app.logger.warning("slow_request %s", json.dumps({
+                    "method": request.method, "path": request.path,
+                    "endpoint": request.endpoint, "status": response.status_code,
+                    "duration_ms": elapsed_ms,
+                    "user_id": current_user.id if current_user.is_authenticated else None,
+                }, ensure_ascii=True))
         # Only metadata: never log query strings, form contents, tokens or cookies.
         if response.status_code >= 400:
             request_id = uuid4().hex
@@ -765,6 +776,14 @@ def create_app(config_class=Config):
             from app.services.retired_work_point import retire_handyman_remark_point
             retire_handyman_remark_point()
 
+        if {"tasks", "change_logs", "app_settings"}.issubset(table_names):
+            from app.services.task_service import get_setting, set_setting
+            if get_setting('repair_manually_reopened_missing_v1') != 'done':
+                from app.services.reopened_remarks import repair_manually_reopened_missing_tasks
+                repair_manually_reopened_missing_tasks()
+                set_setting('repair_manually_reopened_missing_v1', 'done')
+                db.session.commit()
+
         if _is_sqlite_database_uri(uri) or _is_mysql_database_uri(uri):
             if not app.config.get('TESTING') or app.config.get('REMARK_LIBRARY_FILE'):
                 from app.services.remark_library_file import import_library, LIBRARY_PATH
@@ -779,6 +798,8 @@ def create_app(config_class=Config):
     app.register_blueprint(main_bp)
     from app.ai_assistant import bp as ai_bp
     app.register_blueprint(ai_bp)
+    from app.project_context import install_project_context
+    install_project_context(app)
 
     from app.cli import register_cli
 

@@ -1751,8 +1751,14 @@ def mark_task_done(task: Task, user_id: int | None = None):
 
 
 def change_task_status(task: Task, new_status: str, user_id: int | None = None, *, commit: bool = True):
+    from app.services.reopened_remarks import restore_reopened_remark
+    restored = restore_reopened_remark(task, new_status, user_id)
     old_status = task.status
     if old_status == new_status:
+        if restored:
+            task.manually_edited = True
+            if commit:
+                db.session.commit()
         return task
     task.status = new_status
     task.is_done = new_status in DONE_STATUSES
@@ -2315,7 +2321,8 @@ def sync_rows(
                 else:
                     result.updated_count += 1
     if mark_missing:
-        missing_query = Task.query.filter(Task.project_id == project.id)
+        from app.services.reopened_remarks import preserved_reopened_task_clause
+        missing_query = Task.query.filter(Task.project_id == project.id).filter(~preserved_reopened_task_clause())
         missing_query = missing_query.filter(or_(Task.source_sheet_name.is_(None), Task.source_sheet_name != "manual_retired_point"))
         missing_query = missing_query.filter(Task.work_point.has(WorkPoint.point_number.in_(VISIBLE_WORK_POINT_NUMBERS)))
         if result.seen_uids:
@@ -2683,9 +2690,12 @@ def dashboard_stats(
     if project_id:
         apartment_query = apartment_query.filter(Apartment.project_id == project_id)
 
-    total_tasks = task_query.count()
+    status_counts = dict(task_query.with_entities(
+        Task.status, func.count(Task.id),
+    ).group_by(Task.status).all())
+    total_tasks = sum(status_counts.values())
     completed_statuses = DONE_STATUSES if include_all_completed_statuses else {STATUS_DONE}
-    done = task_query.filter(Task.status.in_(completed_statuses)).count()
+    done = sum(status_counts.get(status, 0) for status in completed_statuses)
 
     grouped_rows = _grouped_premise_rows(apartment_query)
     total_apartments = len(grouped_rows)
@@ -2799,8 +2809,8 @@ def dashboard_stats(
         "tasks": total_tasks,
         "done": done,
         "not_done": total_tasks - done,
-        "in_progress": task_query.filter(Task.status == "in_progress").count(),
-        "problem": task_query.filter(Task.status == "problem").count(),
+        "in_progress": status_counts.get("in_progress", 0),
+        "problem": status_counts.get("problem", 0),
         "missing": Task.query.filter(Task.project_id == project_id, Task.is_missing_in_latest_sync.is_(True)).count() if project_id else Task.query.filter(Task.is_missing_in_latest_sync.is_(True)).count(),
         "percent": round((done / total_tasks * 100), 1) if total_tasks else 0,
         "accepted": accepted,
@@ -2839,23 +2849,28 @@ def category_stats(
     *,
     include_all_completed_statuses: bool = False,
 ):
+    from sqlalchemy.orm import selectinload
+    categories = WorkCategory.query.options(selectinload(WorkCategory.work_points)).filter_by(
+        is_active=True,
+    ).order_by(WorkCategory.sort_order.asc()).all()
+    query = db.session.query(Task.work_point_id, Task.status, func.count(Task.id)).filter(
+        Task.is_archived.is_(False), Task.is_missing_in_latest_sync.is_(False),
+    )
+    if not include_all_completed_statuses:
+        query = query.filter(Task.status.notin_([STATUS_FINISHERS, STATUS_CONTRACTOR]))
+    if project_id:
+        query = query.filter(Task.project_id == project_id)
+    completed_statuses = DONE_STATUSES if include_all_completed_statuses else {STATUS_DONE}
+    counts = {}
+    for point_id, status, count in query.group_by(Task.work_point_id, Task.status).all():
+        total, done = counts.get(point_id, (0, 0))
+        counts[point_id] = (total + count, done + (count if status in completed_statuses else 0))
     rows = []
-    for category in WorkCategory.query.filter_by(is_active=True).order_by(WorkCategory.sort_order.asc()).all():
-        category_name = (category.name or "").strip().lower()
-        if category_name in {"все", "доп.соглашение"}:
+    for category in categories:
+        if (category.name or "").strip().lower() in {"все", "доп.соглашение"}:
             continue
-        ids = [p.id for p in category.work_points if p.point_number in MAIN_WORK_POINT_NUMBERS]
-        query = Task.query.filter(
-            Task.work_point_id.in_(ids or [-1]),
-            Task.is_archived.is_(False),
-            Task.is_missing_in_latest_sync.is_(False),
-        )
-        if not include_all_completed_statuses:
-            query = query.filter(Task.status.notin_([STATUS_FINISHERS, STATUS_CONTRACTOR]))
-        if project_id:
-            query = query.filter(Task.project_id == project_id)
-        total = query.count()
-        completed_statuses = DONE_STATUSES if include_all_completed_statuses else {STATUS_DONE}
-        done = query.filter(Task.status.in_(completed_statuses)).count()
+        ids = {p.id for p in category.work_points if p.point_number in MAIN_WORK_POINT_NUMBERS}
+        total = sum(counts.get(point_id, (0, 0))[0] for point_id in ids)
+        done = sum(counts.get(point_id, (0, 0))[1] for point_id in ids)
         rows.append({"category": category, "total": total, "done": done, "left": total - done})
     return rows

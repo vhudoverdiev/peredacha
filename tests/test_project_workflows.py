@@ -43,8 +43,8 @@ class ProjectWorkflowsTests(unittest.TestCase):
             self.assertNotIn('workflow-mobile-shortcuts', self.client.get('/objects', headers=mobile_headers).text)
         dashboard = self.client.get('/', headers=mobile_headers).text
         self.assertIn('class="workflow-mobile-shortcuts"', dashboard)
-        self.assertIn('class="btn mobile-section-shortcut" href="/appeals"', dashboard)
-        self.assertIn('class="btn mobile-section-shortcut" href="/records"', dashboard)
+        self.assertIn(f'class="btn mobile-section-shortcut" href="/appeals?_project={self.project.id}"', dashboard)
+        self.assertIn(f'class="btn mobile-section-shortcut" href="/records?_project={self.project.id}"', dashboard)
 
     def test_previous_inspection_and_multiple_names(self):
         self.assertEqual(inspection_contact_lines('Иванов Иван Иванович Петров Пётр Петрович'),
@@ -400,8 +400,8 @@ class ProjectWorkflowsTests(unittest.TestCase):
         self.assertIn('date=2026-10-21', result.location)
         self.assertEqual(InspectionBooking.query.one().appointment_time.strftime('%H:%M'), '09:05')
         month = self.client.get('/records?view=month&date=2026-10-21').text
-        self.assertIn('data-day-url="/records?date=2026-09-28"', month)
-        self.assertIn('data-day-url="/records?date=2026-11-01"', month)
+        self.assertIn(f'data-day-url="/records?date=2026-09-28&amp;_project={self.project.id}"', month)
+        self.assertIn(f'data-day-url="/records?date=2026-11-01&amp;_project={self.project.id}"', month)
 
     def test_closing_time_returns_json_without_page_navigation(self):
         self.login(self.manager)
@@ -556,7 +556,7 @@ class ProjectWorkflowsTests(unittest.TestCase):
         slot=InspectionSlot.query.first()
         self.client.post(f'/records/slots/{slot.id}/toggle', headers={'Accept':'application/json'})
         page=self.client.get('/records?date=2026-10-21').text
-        form=re.search(rf'<form[^>]*action="/records/slots/{slot.id}/toggle"[^>]*>.*?</form>', page, re.S).group()
+        form=re.search(rf'<form[^>]*action="/records/slots/{slot.id}/toggle\?_project={self.project.id}"[^>]*>.*?</form>', page, re.S).group()
         self.assertNotIn('hidden', form.split('>')[0])
         self.assertIn('aria-label="Открыть время"', form)
 

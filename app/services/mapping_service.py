@@ -1,4 +1,5 @@
 import re
+from sqlalchemy.orm import selectinload
 
 from app import db
 from app.models import AppSetting, Task, WorkCategory, WorkPoint
@@ -132,17 +133,20 @@ def canonicalize_dop_agreement_work_points() -> WorkPoint:
 
 def ensure_default_categories():
     default_names = {name for name, _, _ in DEFAULT_CATEGORIES}
+    categories = WorkCategory.query.options(selectinload(WorkCategory.work_points)).all()
+    by_name = {category.name: category for category in categories}
     for name, color, sort_order in DEFAULT_CATEGORIES:
-        category = WorkCategory.query.filter_by(name=name).first()
+        category = by_name.get(name)
         if category is None:
             category = WorkCategory(name=name, color=color, sort_order=sort_order, is_active=True)
             db.session.add(category)
+            categories.append(category)
         else:
             category.color = color
             category.sort_order = sort_order
             category.is_active = True
 
-    for category in WorkCategory.query.all():
+    for category in categories:
         if category.name in default_names:
             continue
         if category.name in REMOVED_CATEGORIES or category.name not in default_names:
@@ -151,7 +155,7 @@ def ensure_default_categories():
     db.session.flush()
     canonicalize_dop_agreement_work_points()
     db.session.flush()
-    for category in WorkCategory.query.all():
+    for category in categories:
         category.work_points = [
             point
             for point in category.work_points
@@ -161,16 +165,21 @@ def ensure_default_categories():
 
 
 def apply_default_point_mapping(commit: bool = True):
+    categories = {category.name: category for category in WorkCategory.query.options(
+        selectinload(WorkCategory.work_points),
+    ).filter(WorkCategory.name.in_(DEFAULT_POINT_MAPPING)).all()}
+    keys = [_mapping_custom_key(category.id) for category in categories.values()]
+    customized = {setting.key for setting in AppSetting.query.filter(AppSetting.key.in_(keys)).all()
+                  if str(setting.value or "").strip() == "1"}
+    points = WorkPoint.query.filter(WorkPoint.point_number.in_(
+        {number for numbers in DEFAULT_POINT_MAPPING.values() for number in numbers if number not in HIDDEN_POINT_NUMBERS},
+    )).all()
     for category_name, point_numbers in DEFAULT_POINT_MAPPING.items():
-        category = WorkCategory.query.filter_by(name=category_name).first()
-        if not category:
+        category = categories.get(category_name)
+        if category is None or _mapping_custom_key(category.id) in customized:
             continue
-        if _mapping_is_customized(category.id):
-            continue
-        visible_numbers = [point_number for point_number in point_numbers if point_number not in HIDDEN_POINT_NUMBERS]
-        points = WorkPoint.query.filter(WorkPoint.point_number.in_(visible_numbers)).all()
         for point in points:
-            if point not in category.work_points:
+            if point.point_number in point_numbers and point not in category.work_points:
                 category.work_points.append(point)
     if commit:
         db.session.commit()

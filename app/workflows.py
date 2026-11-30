@@ -432,7 +432,7 @@ def inspection_hub_urls(endpoint, values):
     from app.routes import PROJECT_RECORD_ENDPOINTS
     if request.endpoint and (request.endpoint == 'main.inspections' or request.args.get('hub') == '1') and endpoint in PROJECT_RECORD_ENDPOINTS:
         values.setdefault('hub', '1')
-        values.setdefault('project_id', request.args.get('project_id', type=int) or session.get('current_project_id'))
+        values.setdefault('project_id', request.args.get('project_id', type=int) or (selected_project().id if selected_project() else None))
 
 
 @bp.route('/inspections', endpoint='inspections')

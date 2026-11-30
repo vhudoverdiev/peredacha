@@ -2843,7 +2843,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const stats = document.querySelector('[data-apartment-live-stats]');
     if (!stats) return;
     const hasServerStats = serverStats && typeof serverStats === 'object';
-    const items = hasServerStats ? [] : Array.from(document.querySelectorAll('.apartment-task-list .apartment-task-item'));
+    const items = hasServerStats ? [] : Array.from(document.querySelectorAll('.apartment-task-list .apartment-task-item')).filter(item => item.dataset.countsInReadiness !== '0');
     const total = hasServerStats ? Number(serverStats.total || 0) : items.length;
     const done = hasServerStats ? Number(serverStats.done || 0) : items.filter(item => item.classList.contains('is-done')).length;
     const problem = hasServerStats
@@ -2853,7 +2853,7 @@ document.addEventListener('DOMContentLoaded', () => {
           return Array.from(item.querySelectorAll('.actions-cell[data-current-status]')).some(cell => cell.dataset.currentStatus === 'problem');
         }).length;
     const left = hasServerStats ? Number(serverStats.left || 0) : Math.max(total - done, 0);
-    const percent = hasServerStats ? Number(serverStats.percent || 0) : (total ? Math.round((done / total) * 1000) / 10 : 0);
+    const percent = hasServerStats ? Number(serverStats.percent || 0) : (total ? Math.round((done / total) * 1000) / 10 : Number(stats.dataset.emptyPercent || 0));
     const percentText = `${percent.toFixed(1)}%`;
     const setText = (selector, value) => {
       const node = stats.querySelector(selector);
@@ -3044,6 +3044,10 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         if (row?.classList.contains('apartment-task-item')) {
           row.dataset.taskStatus = data.status || '';
+          if (typeof data.is_missing_in_latest_sync === 'boolean' && typeof data.is_archived === 'boolean') {
+            row.dataset.countsInReadiness = data.is_missing_in_latest_sync || data.is_archived ? '0' : '1';
+            if (!data.is_missing_in_latest_sync) row.querySelector('[data-task-missing-marker]')?.remove();
+          }
         }
         syncStatusActionVisibility(row || document);
         syncApartmentLiveStats(data.apartment_stats);

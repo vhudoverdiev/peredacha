@@ -358,7 +358,8 @@ def inspect_remarks_workbook(path: Path) -> dict[str, Any]:
 def mark_missing_tasks(project_id: int, seen_uids: set[str]) -> int:
     if not seen_uids:
         return 0
-    query = Task.query.filter(Task.project_id == project_id)
+    from app.services.reopened_remarks import preserved_reopened_task_clause
+    query = Task.query.filter(Task.project_id == project_id).filter(~preserved_reopened_task_clause())
     query = query.filter(Task.is_archived.is_(False))
     query = query.filter((Task.source_sheet_name.is_(None)) | (Task.source_sheet_name != "manual_retired_point"))
     query = query.filter(Task.work_point.has(WorkPoint.point_number.in_(VISIBLE_WORK_POINT_NUMBERS)))

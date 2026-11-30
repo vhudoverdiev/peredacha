@@ -217,16 +217,15 @@ def should_record_site_visit() -> bool:
 
 
 def resolve_site_visit_project_id() -> int | None:
-    project_id = None
-    if getattr(current_user, "is_authenticated", False):
-        project_id = getattr(current_user, "project_id", None) or None
-    if not project_id:
-        raw_project_id = session.get("current_project_id")
-        try:
-            project_id = int(raw_project_id) if raw_project_id else None
-        except (TypeError, ValueError):
-            project_id = None
-    return project_id
+    if not getattr(current_user, "is_authenticated", False):
+        return None
+    from app.routes import selected_project
+    from werkzeug.exceptions import HTTPException
+    try:
+        project = selected_project()
+    except HTTPException:
+        return None
+    return project.id if project else None
 
 
 def record_site_visit(response) -> None:

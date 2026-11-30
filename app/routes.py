@@ -19,7 +19,7 @@ from flask import Blueprint, abort, current_app, flash, g, redirect, render_temp
 from flask_login import current_user, login_required, login_user
 from sqlalchemy import Integer, case, cast, distinct, func
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import load_only, selectinload
 from openpyxl import Workbook
 from openpyxl.cell.cell import MergedCell
 from openpyxl.styles import Border, Font, PatternFill, Alignment, Side
@@ -893,6 +893,8 @@ def _build_change_history_entry(change: ChangeLog, task: Task | None = None, use
         summary = "Комментарий удалён."
     elif change.action == "created_from_sync":
         summary = f"Замечание добавлено из синхронизации: «{str(change.new_value or '').strip() or 'без названия источника'}»."
+    elif change.action == "restored_after_manual_reopen":
+        summary = "Замечание возвращено в актуальные после ручного возврата в работу. Оно снова учитывается в поиске и готовности помещения."
     elif change.action == "missing_in_latest_sync":
         summary = "После синхронизации замечание пропало из последней загруженной таблицы."
     elif change.action in {"source_header_point_repaired", "legacy_named_point_repaired", "retired_source_column_excluded"}:
@@ -1252,12 +1254,9 @@ def role_permission_context():
 
 @bp.app_context_processor
 def inject_globals():
-    has_all_projects = current_user.is_authenticated and current_user.can_access_all_projects
-    project_id = session.get("current_project_id") if has_all_projects else (
-        current_user.project_id if current_user.is_authenticated and current_user.project_id else session.get("current_project_id")
-    )
-    current_project = db.session.get(Project, project_id) if project_id else None
-    if current_project and current_user.is_authenticated and not current_user.can_access_project(current_project):
+    try:
+        current_project = selected_project()
+    except HTTPException:
         current_project = None
     mobile_switch_projects = []
     if current_user.is_authenticated:
@@ -1329,8 +1328,25 @@ def short_user_display_name(user: User | None) -> str:
 
 
 def selected_project() -> Project | None:
+    current_request = request._get_current_object()
+    if getattr(g, '_selected_project_request', None) is current_request:
+        return g._selected_project_value
+    project = _resolve_selected_project()
+    g._selected_project_request = current_request
+    g._selected_project_value = project
+    return project
+
+
+def _resolve_selected_project() -> Project | None:
     # Если пользователь привязан к конкретному объекту, нельзя подменить объект
     # через session/current_project_id или прямую ссылку.
+    from app.project_context import requested_project_id
+    explicit_project_id = requested_project_id()
+    if explicit_project_id is not None:
+        project = db.session.get(Project, explicit_project_id)
+        if project is None or not current_user.is_authenticated or not current_user.can_access_project(project):
+            abort(404)
+        return project
     project_id = session.get("current_project_id")
     if project_id:
         project = db.session.get(Project, project_id)
@@ -2460,7 +2476,7 @@ def object_delete_confirm(project_id: int):
 def object_open(project_id: int):
     project = _abort_if_project_forbidden(db.session.get(Project, project_id) or abort(404))
     session["current_project_id"] = project.id
-    response = redirect(url_for("main.dashboard"))
+    response = redirect(url_for("main.dashboard", _project=project.id))
     response.headers["Cache-Control"] = "no-store, max-age=0"
     return response
 
@@ -2549,10 +2565,7 @@ def _wants_json_response() -> bool:
 def _mobile_phone_home_endpoint() -> str:
     if current_user.role in WORKER_ROLES:
         return "main.my_tasks"
-    project_id = session.get("current_project_id") if current_user.can_access_all_projects else (
-        current_user.project_id if current_user.is_authenticated and current_user.project_id else session.get("current_project_id")
-    )
-    return "main.dashboard" if project_id else "main.objects"
+    return "main.dashboard" if selected_project() else "main.objects"
 
 
 def _mobile_phone_allowed_endpoints() -> set[str]:
@@ -10484,26 +10497,31 @@ def _build_apartment_overview(apartment_or_group, include_activity: bool = True)
     }
 
 
+def _load_apartment_group(apartment: Apartment, *load_options) -> list[Apartment]:
+    # Grouping uses normalized numbers, including older imports with padded numbers.
+    group_key = _apartment_group_key(apartment)
+    candidates = Apartment.query.options(load_only(
+        Apartment.apartment_number, Apartment.construction_number,
+        Apartment.premise_type, Apartment.building, Apartment.source_row_id,
+    )).filter_by(project_id=apartment.project_id).all()
+    ids = [item.id for item in candidates if _apartment_group_key(item) == group_key]
+    group = Apartment.query.options(*load_options).filter(
+        Apartment.project_id == apartment.project_id, Apartment.id.in_(ids),
+    ).all()
+    return [item for item in group if _is_visible_apartment_row(item)] or [apartment]
+
+
 def _apartment_live_stats_for_task(task: Task) -> dict[str, int | float] | None:
     if not task.apartment_id:
         return None
     apartment = db.session.get(Apartment, task.apartment_id)
     if not apartment:
         return None
-    group_key = _apartment_group_key(apartment)
-    apartments = (
-        Apartment.query.options(
-            selectinload(Apartment.tasks).selectinload(Task.work_point),
-            selectinload(Apartment.tasks).selectinload(Task.glass_measurement).selectinload(GlassMeasurement.items),
-        )
-        .filter(Apartment.project_id == task.project_id)
-        .all()
+    group = _load_apartment_group(
+        apartment,
+        selectinload(Apartment.tasks).selectinload(Task.work_point),
+        selectinload(Apartment.tasks).selectinload(Task.glass_measurement).selectinload(GlassMeasurement.items),
     )
-    group = [
-        item
-        for item in apartments
-        if _is_visible_apartment_row(item) and _apartment_group_key(item) == group_key
-    ] or [apartment]
     overview = _build_apartment_overview(group, include_activity=False)
     return {
         "total": overview["total"],
@@ -10531,7 +10549,7 @@ def apartments():
     has_active_filters = any(
         str(value or "").strip()
         for key, value in request.args.items()
-        if key != "page"
+        if key not in {"page", "_project"}
     )
     per_page = 10 if is_mobile_request else 20
     mobile_page = 1
@@ -10670,30 +10688,27 @@ def _filtered_apartment_overview_rows(
     finishing_groups = set(get_multi_param_values(args, "finishing_group"))
     rows = []
     groups = source_groups if source_groups is not None else _group_project_apartments(project_id)
+    structured_modes = {
+        "premise_type", "premise_number", "premise_number_or_building",
+        "commercial_pair", "construction_number", "typed_premise_number",
+    }
     for group in groups:
         if premise_selectors and not any(
             premise_matches_selector(item, selector) for item in group for selector in premise_selectors
         ):
             continue
-        if search_mode == "premise_type" and not any(
-            premise_matches_search(item, search_mode, search_value) for item in group
-        ):
-            continue
-        row = _build_apartment_overview(group, include_activity=source_groups is None)
-        if q:
-            if premise_selectors:
-                if tail_query and tail_query.lower().replace("ё", "е") not in _apartment_overview_search_haystack(row):
-                    continue
-            elif search_mode in {"premise_number", "premise_number_or_building", "commercial_pair", "construction_number", "typed_premise_number"}:
-                if not any(premise_matches_search(item, search_mode, search_value) for item in group):
-                    continue
-            elif search_mode != "premise_type" and search_value.lower().replace("ё", "е") not in _apartment_overview_search_haystack(row):
+        if search_mode in structured_modes and (not premise_selectors or search_mode == "premise_type"):
+            if not any(premise_matches_search(item, search_mode, search_value) for item in group):
                 continue
         if entrance_filter and not any(
             (item.premise_type or "apartment") == "apartment"
             and construction_entrance(item.construction_number) == entrance_filter
-            for item in row["apartments"]
+            for item in group
         ):
+            continue
+        row = _build_apartment_overview(group, include_activity=source_groups is None)
+        text_filter = tail_query if premise_selectors else search_value if search_mode not in structured_modes else ""
+        if q and text_filter and text_filter.lower().replace("ё", "е") not in _apartment_overview_search_haystack(row):
             continue
         if po_only and row.get("po_status") != PO_STATUS_TO_THROW:
             continue
@@ -11643,24 +11658,14 @@ def apartment_detail(apartment_id: int):
     apartment = db.session.get(Apartment, apartment_id) or abort(404)
     if apartment.project_id != project.id:
         abort(404)
-    group_key = _apartment_group_key(apartment)
-    group = [
-        item
-        for item in (
-            Apartment.query.options(
-                selectinload(Apartment.tasks).selectinload(Task.work_point),
-                selectinload(Apartment.tasks).selectinload(Task.glass_measurement).selectinload(GlassMeasurement.items),
-                selectinload(Apartment.tasks).selectinload(Task.responsible),
-                selectinload(Apartment.tasks).selectinload(Task.comments).selectinload(TaskComment.user),
-                selectinload(Apartment.tasks).selectinload(Task.changes),
-            )
-            .filter(Apartment.project_id == project.id)
-            .all()
-        )
-        if _is_visible_apartment_row(item) and _apartment_group_key(item) == group_key
-    ]
-    if not group:
-        group = [apartment]
+    group = _load_apartment_group(
+        apartment,
+        selectinload(Apartment.tasks).selectinload(Task.work_point),
+        selectinload(Apartment.tasks).selectinload(Task.glass_measurement).selectinload(GlassMeasurement.items),
+        selectinload(Apartment.tasks).selectinload(Task.responsible),
+        selectinload(Apartment.tasks).selectinload(Task.comments).selectinload(TaskComment.user),
+        selectinload(Apartment.tasks).selectinload(Task.changes),
+    )
     overview = _build_apartment_overview(group)
     if not can_view_task_comments(current_user):
         overview["comments"] = []
@@ -12120,6 +12125,8 @@ def update_task(task_id: int):
         if is_problem_details_required(task.status, task.comment):
             flash("Для статуса 'Проблема' нужно заполнить описание проблемы", "danger")
             return redirect(url_for("main.task_detail", task_id=task.id))
+        from app.services.reopened_remarks import restore_reopened_remark
+        restore_reopened_remark(task, task.status, current_user.id)
         task.is_done = task.status in DONE_STATUSES
         if task.is_done and not task.completed_date:
             task.completed_date = utc_now()
@@ -12321,6 +12328,8 @@ def quick_status(task_id: int, status: str):
                 "status_label": task.status_label(),
                 "status_class": task.status_class(),
                 "is_done": task.is_done,
+                "is_missing_in_latest_sync": task.is_missing_in_latest_sync,
+                "is_archived": task.is_archived,
                 "message": f"Статус изменён: {TASK_STATUSES[status]['label']}",
                 "history_entry": history_entry,
                 "apartment_stats": apartment_stats,
