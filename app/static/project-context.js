@@ -3,6 +3,10 @@
   const projectId = () => new URL(location.href).searchParams.get('_project') || document.body.dataset.navigationProject;
   const scopedUrl = value => {
     const url = new URL(value, location.href);
+    if (url.origin === location.origin && /^\/(?:objects(?:\/order)?|developer\/updates(?:\/.*)?)\/?$/.test(url.pathname)) {
+      url.searchParams.delete('_project');
+      return url;
+    }
     const id = projectId();
     if (id && id !== '0' && url.origin === location.origin && !url.searchParams.has('_project')
         && !/^\/(?:static\/|objects\/\d+\/open(?:$|\/)|login(?:$|\/)|logout(?:$|\/))/.test(url.pathname)) {
@@ -17,7 +21,7 @@
   window.fetch = (input, options) => {
     const url = scopedUrl(input instanceof Request ? input.url : input);
     if (input instanceof Request) {
-      return originalFetch(new Request(url, input), options);
+      return originalFetch(url.href === input.url ? input : new Request(url, input), options);
     }
     return originalFetch(url.href, options);
   };
@@ -28,9 +32,10 @@
   document.addEventListener('submit', event => {
     const form = event.target;
     if (!(form instanceof HTMLFormElement)) return;
-    const url = scopedUrl(form.action || location.href);
+    // A control named "action" shadows the HTMLFormElement.action property.
+    const url = scopedUrl(form.getAttribute('action') || location.href);
     if (url.origin !== location.origin) return;
-    form.action = url.href;
+    form.setAttribute('action', url.href);
     const id = url.searchParams.get('_project');
     if (id && !form.querySelector('[name="_project"]')) {
       const field = document.createElement('input');

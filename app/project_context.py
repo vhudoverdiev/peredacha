@@ -3,7 +3,18 @@ from flask import abort, has_request_context, request
 from flask_login import current_user
 
 
+GLOBAL_ENDPOINTS = {
+    'main.objects', 'main.object_order', 'main.object_open',
+    'main.developer_updates', 'main.developer_update_edit',
+    'main.developer_update_withdraw', 'main.developer_update_delete',
+    'main.developer_message_send', 'main.developer_message_revoke',
+    'main.developer_message_delete',
+}
+
+
 def requested_project_id():
+    if request.endpoint in GLOBAL_ENDPOINTS:
+        return None
     raw = request.args.get('_project')
     if raw is None:
         raw = request.form.get('_project')
@@ -25,7 +36,7 @@ def install_project_context(app):
     def project_urls(endpoint, values):
         if not has_request_context() or not current_user.is_authenticated:
             return
-        if not endpoint.startswith(('main.', 'ai_assistant.')) or endpoint == 'main.object_open':
+        if not endpoint.startswith(('main.', 'ai_assistant.')) or endpoint in GLOBAL_ENDPOINTS:
             return
         if '_project' in values:
             return

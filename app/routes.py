@@ -129,6 +129,7 @@ from app.services.task_service import (
     category_stats,
     change_task_status,
     dashboard_stats,
+    object_card_stats,
     detect_search_mode,
     text_field_search_clause,
     get_multi_param_values,
@@ -2273,7 +2274,7 @@ def _project_group_sort_key():
 @bp.route("/objects")
 @login_required
 def objects():
-    projects_query = Project.query.order_by(Project.created_at.desc())
+    projects_query = Project.query.options(selectinload(Project.group)).order_by(Project.created_at.desc())
     projects = [project for project in projects_query.all() if current_user.can_access_project(project)]
     order = str(get_setting("object_card_order", "") or "").split(",")
     positions = {value: index for index, value in enumerate(order)}
@@ -2286,7 +2287,8 @@ def objects():
                 changed = True
     if changed:
         db.session.commit()
-    project_cards = [{"project": project, "stats": project_stats(project)} for project in projects]
+    stats = object_card_stats(project.id for project in projects)
+    project_cards = [{"project": project, "stats": stats[project.id]} for project in projects]
     groups = {}
     for card in project_cards:
         group = card["project"].group

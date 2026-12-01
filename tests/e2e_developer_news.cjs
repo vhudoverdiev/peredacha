@@ -37,7 +37,10 @@ async function login(page,name,password){await page.goto(base+'/login');await pa
    assert.ok(await timeButton.evaluate(button=>button===document.activeElement));
    const title=`Обновление ${engine} ${width} ${Date.now()}`,personal=`Спасибо за ошибку ${engine} ${width}`;
    await editor.fill('[name=title]',title);await editor.fill('[name=body]','Исправлены замечания. Добавлены новые возможности для работы с объектом.');
+   const publication=editor.waitForResponse(response=>response.request().method()==='POST'
+     && new URL(response.url()).pathname==='/developer/updates');
    await editor.getByRole('button',{name:'Опубликовать всем',exact:true}).click();
+   assert.equal((await publication).status(),303);
    await editor.getByRole('heading',{name:title,exact:true}).waitFor();
    for(const name of ['Редактировать','Снять с публикации'])assert.equal(await editor.getByText(name,{exact:true}).first().evaluate(el=>getComputedStyle(el).color),'rgb(0, 0, 0)');
    assert.ok(await editor.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));

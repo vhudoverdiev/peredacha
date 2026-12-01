@@ -47,7 +47,7 @@
       if(next.body.dataset.navigationUser!==document.body.dataset.navigationUser){location.assign(finalUrl.href);return;}
       const destinationObjects=!!next.body.querySelector('.objects-page');
       const destinationFloating=next.body.querySelector('.floating-error-corner')?.cloneNode(true);
-      const scripts=[...next.body.querySelectorAll('script')].filter(script=>!script.src||!/(?:page-navigation|navigation-state)\.js(?:\?|$)/.test(script.src));
+      const scripts=[...next.body.querySelectorAll('script')].filter(script=>!script.src||!/(?:page-navigation|navigation-state|project-context)\.js(?:\?|$)/.test(script.src));
       const codes=await Promise.all(scripts.map(source));if(ticket!==serial)return;
       // Preserve the visible chrome, but copy server-rendered active states and labels.
       const selectors=['.settings-page-head','[data-settings-tabs]','.objects-topbar','.app-sidebar','.app-topbar','.mobile-project-topbar','.mobile-app-topbar','.mobile-bottom-nav-root'];
@@ -141,7 +141,7 @@
   persistent(window,'submit',event=>{
     const form=event.target;
     if(event.defaultPrevented||!(form instanceof HTMLFormElement)||form.method.toLowerCase()!=='get'||form.target&&form.target!=='_self')return;
-    const url=new URL(form.action||location.href,location.href);if(!allowed(url))return;
+    const url=new URL(form.getAttribute('action')||location.href,location.href);if(!allowed(url))return;
     event.preventDefault();url.search='';
     for(const [name,value]of new FormData(form))if(typeof value==='string')url.searchParams.append(name,value);
     if(event.submitter?.name)url.searchParams.append(event.submitter.name,event.submitter.value);

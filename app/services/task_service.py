@@ -2632,6 +2632,45 @@ def _grouped_premise_rows(query) -> dict[str, list]:
     return groups
 
 
+def object_card_stats(project_ids):
+    """Read the fields displayed on object cards in a single query."""
+    stats = {
+        project_id: dict(premises=0, apartments=0, commercial_count=0,
+                         storeroom_count=0, parking_count=0, transferred=0, not_transferred=0)
+        for project_id in project_ids
+    }
+    if not stats:
+        return stats
+    rows = db.session.query(
+        Apartment.project_id, Apartment.id, Apartment.premise_type,
+        Apartment.apartment_number, Apartment.construction_number,
+        Apartment.source_row_id, Apartment.building, Apartment.owner_name,
+        Apartment.is_unsold, Apartment.is_app_mode,
+    ).filter(Apartment.project_id.in_(stats), Apartment.apartment_number.isnot(None),
+             Apartment.apartment_number != "").all()
+    groups = {}
+    for row in rows:
+        if _row_premise_type(row) == "apartment" and is_service_premise_text(row.apartment_number):
+            continue
+        key = (row.project_id, _premise_group_key(row))
+        groups.setdefault(key, []).append(row)
+    count_keys = {"apartment": "apartments", "commercial": "commercial_count",
+                  "storeroom": "storeroom_count", "parking": "parking_count"}
+    for (project_id, _), group in groups.items():
+        card = stats[project_id]
+        card["premises"] += 1
+        premise_type = _row_premise_type(group[0])
+        if premise_type in count_keys:
+            card[count_keys[premise_type]] += 1
+        if premise_type == "apartment":
+            if _group_is_accepted(group):
+                card["transferred"] += 1
+            if _group_is_unsold(group):
+                card["not_transferred"] -= 1
+    for card in stats.values():
+        card["not_transferred"] = max(card["not_transferred"] + card["apartments"] - card["transferred"], 0)
+    return stats
+
 
 def _row_has_contact(row) -> bool:
     owner = str(getattr(row, "owner_name", None) or "").strip()
