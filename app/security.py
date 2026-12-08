@@ -211,7 +211,7 @@ def should_record_site_visit() -> bool:
         return False
     if endpoint == "static" or endpoint.startswith("static."):
         return False
-    if endpoint == "main.analytics_tab_open":
+    if request.blueprint == "demo_public" or endpoint in {"main.analytics_tab_open", "landing_public.content", "landing_public.asset", "landing_public.preview_asset"}:
         return False
     return True
 

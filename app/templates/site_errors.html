@@ -142,6 +142,14 @@
   {% endfor %}
 </div>
 
+{% if pagination.pages > 1 %}
+<nav class="d-flex flex-wrap align-items-center gap-2 mt-3" aria-label="Страницы списка">
+  {% if pagination.has_prev %}<a class="btn btn-outline-secondary" href="{{ url_for('main.site_errors', page=pagination.prev_num, kind=kind, status=status) }}">Назад</a>{% endif %}
+  <span>{{ pagination.page }} / {{ pagination.pages }}</span>
+  {% if pagination.has_next %}<a class="btn btn-outline-secondary" href="{{ url_for('main.site_errors', page=pagination.next_num, kind=kind, status=status) }}">Далее</a>{% endif %}
+</nav>
+{% endif %}
+
 <div class="modal fade" id="deleteErrorModal" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered modal-sm">
     <form class="modal-content delete-error-modal" method="post" id="deleteErrorForm">

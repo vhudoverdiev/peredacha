@@ -19,7 +19,7 @@ from flask import Blueprint, abort, current_app, flash, g, redirect, render_temp
 from flask_login import current_user, login_required, login_user
 from sqlalchemy import Integer, case, cast, distinct, func
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from sqlalchemy.orm import load_only, selectinload
+from sqlalchemy.orm import defer, load_only, selectinload
 from openpyxl import Workbook
 from openpyxl.cell.cell import MergedCell
 from openpyxl.styles import Border, Font, PatternFill, Alignment, Side
@@ -120,6 +120,7 @@ from app.services.pdf_export import export_assignment_worker_pdf, export_table_p
 from app.services.excel_import import SYNC_INTERRUPTED_MESSAGE, inspect_remarks_workbook, mark_stale_running_sync_logs, preview_excel, save_upload, sync_excel_file
 from app.services.mapping_service import ensure_mapping_catalog_points, group_mapping_points, ensure_default_categories, is_dop_agreement_point, update_category_points
 from app.services.pdf_recognition import is_no_remark_text, recognize_pdf_act
+from app.services.xml_text import strip_invalid_xml_chars
 from app.services.transfer_import import _is_app_mode, _parse_app_date, inspect_transfer_workbook, sync_transfer_statistics
 from app.services.task_service import (
     MAIN_WORK_POINT_NUMBERS,
@@ -2636,7 +2637,7 @@ def _mobile_phone_allowed_endpoints() -> set[str]:
             "main.assignment_issued_employee_export",
         })
     if current_user.role == ROLE_ADMIN:
-        allowed.update({"main.site_settings","main.developer_updates","main.developer_update_edit",
+        allowed.update({"main.site_settings", "main.landing_settings", "main.landing_preview", "main.demo_settings", "main.developer_updates","main.developer_update_edit",
                         "main.developer_update_withdraw","main.developer_message_send","main.developer_message_revoke","main.developer_update_delete","main.developer_message_delete"})
     if can_use_project_workflows(current_user):
         allowed.update(PROJECT_WORKFLOW_ENDPOINTS)
@@ -2977,7 +2978,7 @@ def _apply_site_visit_filters(query, *, project, range_start, range_end, scope, 
     return query
 
 
-def _build_developer_statistics_context() -> dict:
+def _build_developer_statistics_context(active_page: str | None = None) -> dict:
     project = None
     filters = _developer_statistics_filters()
     period_start_date = filters["period_start_date"]
@@ -2989,17 +2990,6 @@ def _build_developer_statistics_context() -> dict:
     range_start = datetime.combine(period_start_date, datetime.min.time())
     range_end = datetime.combine(period_end_date + timedelta(days=1), datetime.min.time())
 
-    tab_query = _apply_site_visit_filters(
-        SiteVisit.query,
-        project=project,
-        range_start=range_start,
-        range_end=range_end,
-        scope=scope,
-        ip_filter=ip_filter,
-        path_filter=path_filter,
-        user_filter_id=user_filter_id,
-        visit_kind="tab_open",
-    )
     request_query = _apply_site_visit_filters(
         SiteVisit.query,
         project=project,
@@ -3013,85 +3003,90 @@ def _build_developer_statistics_context() -> dict:
     )
 
     statistics_query = request_query
-    total_visits = statistics_query.order_by(None).filter(SiteVisit.ip_address.isnot(None)).count()
-    avg_duration = request_query.with_entities(func.avg(SiteVisit.duration_ms)).scalar() or 0
-    unique_ips = (
-        statistics_query
-        .with_entities(func.count(distinct(SiteVisit.ip_address)))
-        .filter(SiteVisit.ip_address.isnot(None), SiteVisit.ip_address != "")
-        .scalar()
-        or 0
-    )
-    latest_visit_at = statistics_query.with_entities(func.max(SiteVisit.created_at)).scalar()
+    total_visits, avg_duration, unique_ips, latest_visit_at = statistics_query.with_entities(
+        func.count(SiteVisit.ip_address),
+        func.avg(SiteVisit.duration_ms),
+        func.count(distinct(func.nullif(SiteVisit.ip_address, ""))),
+        func.max(SiteVisit.created_at),
+    ).one()
     unique_visitors = int(unique_ips or 0)
+    metric = "time" if request.args.get("metric") == "time" else "unique"
 
-    top_ip_rows = (
-        statistics_query
-        .with_entities(
-            SiteVisit.ip_address,
-            func.count(SiteVisit.id).label("hits"),
-            func.count(distinct(SiteVisit.user_id)).label("users_count"),
-            func.max(SiteVisit.created_at).label("last_seen"),
+    top_ips = []
+    if active_page in (None, "sources"):
+        top_ip_rows = (
+            statistics_query
+            .with_entities(
+                SiteVisit.ip_address,
+                func.count(SiteVisit.id).label("hits"),
+                func.count(distinct(SiteVisit.user_id)).label("users_count"),
+                func.max(SiteVisit.created_at).label("last_seen"),
+            )
+            .filter(SiteVisit.ip_address.isnot(None))
+            .group_by(SiteVisit.ip_address)
+            .order_by(func.max(SiteVisit.created_at).desc(), func.count(SiteVisit.id).desc())
+            .limit(10)
+            .all()
         )
-        .filter(SiteVisit.ip_address.isnot(None))
-        .group_by(SiteVisit.ip_address)
-        .order_by(func.max(SiteVisit.created_at).desc(), func.count(SiteVisit.id).desc())
-        .limit(10)
-        .all()
-    )
-    top_ips = [
-        {
-            "ip_address": ip_address or "—",
-            "hits": int(hits or 0),
-            "users_count": int(users_count or 0),
-            "last_seen": last_seen,
-        }
-        for ip_address, hits, users_count, last_seen in top_ip_rows
-    ]
+        top_ips = [
+            {
+                "ip_address": ip_address or "—",
+                "hits": int(hits or 0),
+                "users_count": int(users_count or 0),
+                "last_seen": last_seen,
+            }
+            for ip_address, hits, users_count, last_seen in top_ip_rows
+        ]
 
-    top_user_rows = (
-        statistics_query
-        .with_entities(
-            SiteVisit.user_id,
-            func.count(SiteVisit.id).label("hits"),
-            func.count(distinct(SiteVisit.ip_address)).label("ip_count"),
-            func.max(SiteVisit.created_at).label("last_seen"),
+    top_users = []
+    if active_page is None:
+        top_user_rows = (
+            statistics_query
+            .with_entities(
+                SiteVisit.user_id,
+                func.count(SiteVisit.id).label("hits"),
+                func.count(distinct(SiteVisit.ip_address)).label("ip_count"),
+                func.max(SiteVisit.created_at).label("last_seen"),
+            )
+            .filter(SiteVisit.user_id.isnot(None))
+            .group_by(SiteVisit.user_id)
+            .order_by(func.count(SiteVisit.id).desc(), func.max(SiteVisit.created_at).desc())
+            .limit(10)
+            .all()
         )
-        .filter(SiteVisit.user_id.isnot(None))
-        .group_by(SiteVisit.user_id)
-        .order_by(func.count(SiteVisit.id).desc(), func.max(SiteVisit.created_at).desc())
-        .limit(10)
-        .all()
-    )
-    top_user_ids = [user_id for user_id, _, _, _ in top_user_rows if user_id]
-    top_user_map = {user.id: user for user in User.query.filter(User.id.in_(top_user_ids)).all()} if top_user_ids else {}
-    top_users = [
-        {
-            "user": top_user_map.get(user_id),
-            "hits": int(hits or 0),
-            "ip_count": int(ip_count or 0),
-            "last_seen": last_seen,
-        }
-        for user_id, hits, ip_count, last_seen in top_user_rows
-    ]
+        top_user_ids = [user_id for user_id, _, _, _ in top_user_rows if user_id]
+        top_user_map = {user.id: user for user in User.query.filter(User.id.in_(top_user_ids)).all()} if top_user_ids else {}
+        top_users = [
+            {
+                "user": top_user_map.get(user_id),
+                "hits": int(hits or 0),
+                "ip_count": int(ip_count or 0),
+                "last_seen": last_seen,
+            }
+            for user_id, hits, ip_count, last_seen in top_user_rows
+        ]
 
-    recent_visits = (
-        statistics_query
-        .options(selectinload(SiteVisit.user), selectinload(SiteVisit.project))
-        .order_by(SiteVisit.created_at.desc(), SiteVisit.id.desc())
-        .limit(240)
-        .all()
-    )
-    visitor_group_visits = (
-        statistics_query
-        .options(selectinload(SiteVisit.user), selectinload(SiteVisit.project))
-        .order_by(SiteVisit.created_at.desc(), SiteVisit.id.desc())
-        .all()
-    )
-    visitor_groups = _build_site_visit_visitor_groups(visitor_group_visits)
+    recent_visits = []
+    if active_page is None:
+        recent_visits = (
+            statistics_query
+            .options(selectinload(SiteVisit.user), selectinload(SiteVisit.project))
+            .order_by(SiteVisit.created_at.desc(), SiteVisit.id.desc())
+            .limit(240)
+            .all()
+        )
+    visitor_groups = []
+    if active_page in (None, "visits") or (active_page == "overview" and metric == "time"):
+        visitor_group_visits = (
+            statistics_query
+            .options(selectinload(SiteVisit.user), selectinload(SiteVisit.project))
+            .order_by(SiteVisit.created_at.desc(), SiteVisit.id.desc())
+            .all()
+        )
+        visitor_groups = _build_site_visit_visitor_groups(visitor_group_visits)
 
     focused_ip_summary = None
-    if ip_filter and total_visits:
+    if active_page in (None, "sources") and ip_filter and total_visits:
         path_counter: Counter[str] = Counter()
         users_seen: dict[int, User] = {}
         projects_seen: Counter[str] = Counter()
@@ -3131,12 +3126,15 @@ def _build_developer_statistics_context() -> dict:
     if ip_filter and not focused_ip_summary:
         focused_ip_summary = ip_summaries.get(ip_filter)
 
-    browser_stats, os_stats, device_stats = _build_site_visit_agent_stats(statistics_query)
-    environment_summary = {
-        "browser": browser_stats[0] if browser_stats else None,
-        "os": os_stats[0] if os_stats else None,
-        "device": device_stats[0] if device_stats else None,
-    }
+    browser_stats, os_stats, device_stats = [], [], []
+    environment_summary = {}
+    if active_page is None:
+        browser_stats, os_stats, device_stats = _build_site_visit_agent_stats(statistics_query)
+        environment_summary = {
+            "browser": browser_stats[0] if browser_stats else None,
+            "os": os_stats[0] if os_stats else None,
+            "device": device_stats[0] if device_stats else None,
+        }
     activity_rows = statistics_query.with_entities(
         SiteVisit.user_id, SiteVisit.ip_address, SiteVisit.created_at,
     ).order_by(SiteVisit.created_at).all()
@@ -3163,13 +3161,14 @@ def _build_developer_statistics_context() -> dict:
         group["active_seconds"] = seconds
         group["active_label"] = f"{round(seconds / 60, 1):g} мин" if seconds is not None else None
     total_active_seconds = sum(active_by_user.values())
-    metric = "time" if request.args.get("metric") == "time" else "unique"
-    daily_series = _build_site_visit_daily_series(statistics_query, period_start_date, period_end_date)
-    for point in daily_series:
-        point["hits"] = round(active_by_day.get(point["date"], 0) / 60, 1) if metric == "time" else len(unique_by_day.get(point["date"], set()))
-    peak = max((point["hits"] for point in daily_series), default=0)
-    for point in daily_series:
-        point["bar"] = round(point["hits"] / peak * 100) if peak else 0
+    daily_series = []
+    if active_page in (None, "overview"):
+        daily_series = _build_site_visit_daily_series(statistics_query, period_start_date, period_end_date)
+        for point in daily_series:
+            point["hits"] = round(active_by_day.get(point["date"], 0) / 60, 1) if metric == "time" else len(unique_by_day.get(point["date"], set()))
+        peak = max((point["hits"] for point in daily_series), default=0)
+        for point in daily_series:
+            point["bar"] = round(point["hits"] / peak * 100) if peak else 0
     chart_month_label = _build_site_visit_chart_month_label(period_start_date, period_end_date)
     period_display_label = _build_site_visit_period_label(period_start_date, period_end_date)
     future_notice = _build_site_visit_future_notice(period_start_date, period_end_date, filters["today"], total_visits)
@@ -3208,7 +3207,7 @@ def _build_developer_statistics_context() -> dict:
 def _render_developer_statistics_page(template_name: str, active_page: str, subtitle: str):
     if current_user.role != ROLE_ADMIN:
         abort(403)
-    context = _build_developer_statistics_context()
+    context = _build_developer_statistics_context(active_page)
     context.update(
         active_statistics_page=active_page,
         statistics_subtitle=subtitle,
@@ -3317,8 +3316,10 @@ def site_errors():
         query = query.filter(SiteErrorReport.status == status)
     if kind:
         query = query.filter(SiteErrorReport.kind == kind)
-    reports = query.order_by(SiteErrorReport.created_at.desc()).limit(300).all()
-    return render_template("site_errors.html", reports=reports, project=project, status=status, kind=kind)
+    reports = query.order_by(SiteErrorReport.created_at.desc(), SiteErrorReport.id.desc()).paginate(
+        page=max(1, request.args.get("page", 1, type=int)), per_page=30, error_out=False,
+    )
+    return render_template("site_errors.html", reports=reports.items, pagination=reports, project=project, status=status, kind=kind)
 
 
 @bp.route("/site-errors/<int:report_id>/close", methods=["POST"])
@@ -3621,10 +3622,12 @@ def developer_delete_logs():
     query = DeletionActionLog.query.options(
         selectinload(DeletionActionLog.user),
         selectinload(DeletionActionLog.project),
-        selectinload(DeletionActionLog.undone_by),
+        defer(DeletionActionLog.snapshot_json),
     )
-    logs = query.order_by(DeletionActionLog.created_at.desc(), DeletionActionLog.id.desc()).limit(300).all()
-    return render_template("developer_delete_logs.html", logs=logs, project=project)
+    logs = query.order_by(DeletionActionLog.created_at.desc(), DeletionActionLog.id.desc()).paginate(
+        page=max(1, request.args.get("page", 1, type=int)), per_page=30, error_out=False,
+    )
+    return render_template("developer_delete_logs.html", logs=logs.items, pagination=logs, project=project)
 
 
 def _restore_glass_measurement_from_snapshot(snapshot: dict) -> tuple[bool, str]:
@@ -8615,7 +8618,7 @@ def _pdf_previews_from_form(form) -> list[dict]:
             preview["remarks"].append(
                 {
                     "point_number": (form.get(f"act_{act_idx}_row_{row_idx}_point") or "22").strip() or "22",
-                    "description": (form.get(f"act_{act_idx}_row_{row_idx}_description") or "").strip(),
+                    "description": strip_invalid_xml_chars(form.get(f"act_{act_idx}_row_{row_idx}_description") or "").strip(),
                     "active": form.get(f"act_{act_idx}_row_{row_idx}_active") == "1",
                 }
             )

@@ -3,7 +3,7 @@
   const projectId = () => new URL(location.href).searchParams.get('_project') || document.body.dataset.navigationProject;
   const scopedUrl = value => {
     const url = new URL(value, location.href);
-    if (url.origin === location.origin && /^\/(?:objects(?:\/order)?|developer\/updates(?:\/.*)?)\/?$/.test(url.pathname)) {
+    if (url.origin === location.origin && /^\/(?:objects(?:\/order)?|settings\/(?:landing(?:\/.*)?|demo)|developer\/updates(?:\/.*)?)\/?$/.test(url.pathname)) {
       url.searchParams.delete('_project');
       return url;
     }

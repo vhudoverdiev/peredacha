@@ -5570,6 +5570,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const tabs = link.closest('[data-ajax-pagination-tabs]');
     const pageRoot = tabs?.closest('[data-ajax-pagination-page]');
     const pageKey = pageRoot?.dataset.ajaxPaginationPage || '';
+    // The updates editor has its own layout. Let the shell open it directly.
+    if (pageKey === 'developer-tools' && targetUrl.pathname === '/developer/updates') return;
     if (['glass-measurements', 'materials', 'developer-tools', 'site-errors'].includes(pageKey)
         && !document.documentElement.classList.contains('desktop-like-pointer')) return;
     event.preventDefault();

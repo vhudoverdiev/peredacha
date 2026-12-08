@@ -381,27 +381,57 @@ def _rollback_from_snapshot(log: SyncLog) -> tuple[bool, str]:
     if next_payload:
         payload = next_payload
 
-    # Old import snapshots must not recreate the retired point or reference
-    # a deleted WorkPoint. Such old snapshots require supervised restoration.
+    # Import rollback must keep the current outcome of point retirement.
     from app.models import AppSetting
     from app.services.retired_work_point import MARKER
-    marker = AppSetting.query.filter_by(key=MARKER).first()
-    retired_ids = set(json.loads(marker.value).get('retired_point_ids', [])) if marker else set()
-    legacy_map = json.loads(marker.value).get('legacy_point_map', {}) if marker else {}
-    for row in payload.get('tasks', []):
-        legacy_number = legacy_map.get(str(row.get('work_point_id')))
-        if legacy_number:
-            point = WorkPoint.query.filter_by(point_number=legacy_number).first()
-            if point:
-                row['work_point_id'] = point.id
-        if row.get('work_point_id') not in retired_ids:
-            continue
-        raise ValueError('Этот снимок содержит удалённый пункт замечаний. Автоматический откат остановлен, чтобы не восстановить неправильные пункты. Требуется восстановление разработчиком из сохранённого снимка.')
 
+    marker = AppSetting.query.filter_by(key=MARKER).first()
+    policy = json.loads(marker.value) if marker else {}
+    retired_ids = {int(value) for value in policy.get("retired_point_ids", [])}
+    legacy_map = policy.get("legacy_point_map", {})
     apartment_snapshots = {int(row["id"]): row for row in payload.get("apartments", []) if row.get("id") is not None}
-    task_snapshots = {int(row["id"]): row for row in payload.get("tasks", []) if row.get("id") is not None}
     apartment_ids_before = set(apartment_snapshots)
-    task_ids_before = set(task_snapshots)
+    task_snapshots = {}
+    retired_task_ids = set()
+    mapped_points = {}
+    for row in payload.get("tasks", []):
+        if row.get("id") is None:
+            continue
+        task_id = int(row["id"])
+        point_id = int(row.get("work_point_id") or 0)
+        legacy_number = legacy_map.get(str(point_id))
+        if legacy_number:
+            if legacy_number not in mapped_points:
+                point = WorkPoint.query.filter_by(point_number=legacy_number).first()
+                mapped_points[legacy_number] = point.id if point else None
+            if mapped_points[legacy_number] is not None:
+                point_id = mapped_points[legacy_number]
+                row = {**row, "work_point_id": point_id}
+            elif point_id not in retired_ids:
+                return False, "Синхронизацию не удалось отменить. Для одного из замечаний в резервной копии не найден соответствующий пункт в справочнике. Данные объекта не изменились."
+        if point_id in retired_ids:
+            retired_task_ids.add(task_id)
+        else:
+            task_snapshots[task_id] = row
+
+    protected_tasks = {}
+    if retired_task_ids:
+        protected_tasks.update(db.session.query(Task.id, Task.apartment_id).filter(
+            Task.project_id == project_id, Task.id.in_(retired_task_ids),
+        ).all())
+        protected_tasks.update(db.session.query(Task.id, Task.apartment_id).join(
+            ChangeLog, ChangeLog.task_id == Task.id,
+        ).filter(
+            Task.project_id == project_id,
+            ChangeLog.action == "retired_point_duplicate_merged",
+            ChangeLog.old_value.in_([str(task_id) for task_id in retired_task_ids]),
+        ).all())
+        if set(protected_tasks.values()) - apartment_ids_before:
+            return False, "Синхронизацию не удалось отменить. В резервной копии нет помещения, к которому привязаны ранее объединённые или архивные замечания. Данные объекта не изменились."
+        for task_id in protected_tasks:
+            task_snapshots.pop(task_id, None)
+
+    task_ids_before = set(task_snapshots) | protected_tasks.keys()
 
     # Убираем несостыковки, которые появились во время откатываемой загрузки.
     deleted_conflicts = 0
@@ -492,14 +522,26 @@ def _rollback_from_snapshot(log: SyncLog) -> tuple[bool, str]:
 
     from app.services.remark_entities import migrate_existing_compound_tasks
 
-    split_result = migrate_existing_compound_tasks(force=True, project_id=project_id, commit=False)
+    split_result = migrate_existing_compound_tasks(
+        force=True, project_id=project_id, commit=False, exclude_task_ids=set(protected_tasks),
+    )
 
     log.rolled_back_at = utc_now()
     log.rollback_note = None
-    return (
-        True,
-        f"Синхронизация откатана: восстановлено квартир/помещений {restored_apartments}, замечаний {restored_tasks}, удалено новых замечаний {deleted_tasks}, удалено новых помещений {deleted_apartments}, несостыковок {deleted_conflicts}, заново разделено составных замечаний {split_result.get('split_tasks', 0)}.",
+    message = (
+        "Синхронизация отменена. "
+        f"Восстановлено помещений — {restored_apartments}, замечаний — {restored_tasks}. "
+        f"Удалено помещений — {deleted_apartments}, замечаний — {deleted_tasks}, "
+        f"записей о расхождениях — {deleted_conflicts}. "
+        f"Разделено составных замечаний — {split_result.get('split_tasks', 0)}."
     )
+    if retired_task_ids:
+        message += (
+            f" В старой копии найдено замечаний по бывшему пункту «Разнорабочие» — {len(retired_task_ids)}. "
+            "Этот пункт больше не используется в справочнике замечаний. "
+            f"Сохранено в прежнем состоянии объединённых или архивных замечаний — {len(protected_tasks)}."
+        )
+    return True, message
 
 
 def _rollback_from_legacy_change_log(log: SyncLog) -> tuple[bool, str]:

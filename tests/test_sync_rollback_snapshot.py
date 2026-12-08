@@ -42,6 +42,54 @@ class SyncRollbackSnapshotTests(unittest.TestCase):
         db.drop_all()
         self.context.pop()
 
+    def test_old_snapshot_keeps_retirement_and_rolls_back_other_data(self):
+        import json
+
+        from app.models import ChangeLog
+        from app.services.task_service import set_setting
+        from app.services.retired_work_point import MARKER
+
+        retired = WorkPoint(point_number="16", short_name="Разнорабочие", is_active=False)
+        db.session.add(retired)
+        db.session.flush()
+        retired_id = retired.id
+        merged_task = Task(source_uid="old-merged", project=self.project,
+                           apartment=self.apartment, work_point=retired, description="Duplicate")
+        archived_task = Task(source_uid="old-archived", project=self.project,
+                             apartment=self.apartment, work_point=retired, description="Archived")
+        normal = Task(source_uid="normal", project=self.project, apartment=self.apartment,
+                      work_point=self.work_point, description="Before import")
+        db.session.add_all([merged_task, archived_task, normal])
+        db.session.flush()
+        merged_id, archived_id = merged_task.id, archived_task.id
+        snapshot = build_project_rollback_data(self.project.id)
+        self.apartment.phone = "123456"
+        db.session.delete(merged_task)
+        archived_task.is_archived = True
+        self.existing_task.is_done = True
+        self.existing_task.status = STATUS_DONE
+        normal.description = "After import"
+        set_setting(MARKER, json.dumps({"retired_point_ids": [retired_id]}))
+        db.session.add(ChangeLog(task=self.existing_task, action="retired_point_duplicate_merged",
+                                 old_value=str(merged_id), new_value=str(self.existing_task.id)))
+        log = SyncLog(project=self.project, source_type="excel", status="success",
+                      started_at=utc_now(), rollback_data=snapshot)
+        db.session.add(log)
+        db.session.commit()
+
+        ok, message = apply_sync_rollback(log)
+
+        self.assertTrue(ok, message)
+        self.assertIsNone(self.apartment.phone)
+        self.assertEqual(normal.description, "Before import")
+        self.assertIsNone(db.session.get(Task, merged_id))
+        self.assertTrue(db.session.get(Task, archived_id).is_archived)
+        self.assertTrue(self.existing_task.is_done)
+        self.assertIn("В старой копии найдено замечаний по бывшему пункту «Разнорабочие» — 2", message)
+        self.assertIn("объединённых или архивных замечаний — 2", message)
+        self.assertEqual(log.rollback_data, snapshot)
+        self.assertIsNotNone(log.rolled_back_at)
+
     def test_snapshot_rollback_removes_records_added_after_sync_started(self):
         rollback_data = build_project_rollback_data(self.project.id)
         started_at = utc_now()

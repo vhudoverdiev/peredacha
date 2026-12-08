@@ -186,6 +186,7 @@ def migrate_existing_compound_tasks(
     force: bool = False,
     project_id: int | None = None,
     commit: bool = True,
+    exclude_task_ids: set[int] | None = None,
 ) -> dict[str, int]:
     """Idempotently split legacy compound tasks once for an existing database."""
     setting = AppSetting.query.filter_by(key=MIGRATION_SETTING_KEY).first()
@@ -206,6 +207,8 @@ def migrate_existing_compound_tasks(
     )
     if project_id is not None:
         query = query.filter(Task.project_id == project_id)
+    if exclude_task_ids:
+        query = query.filter(Task.id.notin_(exclude_task_ids))
     tasks = query.order_by(Task.id.asc()).all()
     for task in tasks:
         if is_dop_agreement_point(task.work_point):

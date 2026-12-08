@@ -129,6 +129,15 @@ class ContractorClaimDocxTests(unittest.TestCase):
         self.context.pop()
         self.tempdir.cleanup()
 
+    def test_claim_filters_invalid_xml_characters_from_remark_text(self):
+        self.open_task.description = "Исправить отко\x0bс & раму\ufffe."
+        path = build_contractor_claim_docx(
+            [self.open_task], project=self.project, contractor=self.contractor, author=self.author,
+        )
+        text = " ".join(node.text or "" for node in _document_root(path).iter(W + "t"))
+        self.assertIn("Исправить откос & раму.", text)
+        self.assertIn("\x0b", self.open_task.description)
+
     def test_claim_docx_uses_project_contractor_and_author_data(self):
         path = build_contractor_claim_docx(
             [self.open_task, self.second_open_task, self.done_task, self.concession_task],

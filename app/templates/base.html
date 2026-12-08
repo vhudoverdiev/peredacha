@@ -990,7 +990,7 @@
 
       if ('serviceWorker' in navigator && window.isSecureContext) {
         navigator.serviceWorker
-          .register('/service-worker.js?v=v373-mobile-chrome', { scope: '/', updateViaCache: 'none' })
+          .register('/service-worker.js?v=v374-developer-navigation', { scope: '/', updateViaCache: 'none' })
           .then(registration => registration.update().catch(() => {}))
           .catch(() => {});
       }
@@ -1051,10 +1051,11 @@
   {% endif %}
   {% if current_user.is_authenticated %}<link rel="stylesheet" href="{{ url_for('static',filename='developer-news.css') }}?v=22">{% endif %}
 {% if current_user.is_authenticated %}<link rel="stylesheet" href="{{ url_for('static', filename='ai-assistant.css') }}?v=5">{% endif %}
+{% block extra_head %}{% endblock %}
 </head>
 <body class="{% if current_user.is_authenticated %}app-body{% else %}auth-body{% endif %}{% if current_user.is_authenticated and (current_user.role in ['executor', 'painter', 'handyman', 'glazier'] or (current_user.role not in ['executor', 'painter', 'handyman', 'glazier'] and ((current_project and request.endpoint not in ['main.object_new', 'main.object_edit', 'main.object_delete', 'main.object_delete_confirm', 'main.site_settings']) or request.endpoint in ['main.account', 'main.objects']))) %} has-mobile-project-topbar{% endif %}" data-navigation-user="{{ current_user.id if current_user.is_authenticated else 0 }}" data-navigation-project="{{ current_project.id if current_project else 0 }}" data-tab-visit-url="{{ url_for('main.analytics_tab_open') }}">
 <script src="{{ url_for('static', filename='navigation-state.js') }}?v=4"></script>
-{% if current_user.is_authenticated %}<script src="{{ url_for('static', filename='project-context.js') }}?v=2"></script>{% endif %}
+{% if current_user.is_authenticated %}<script src="{{ url_for('static', filename='project-context.js') }}?v=4"></script>{% endif %}
 <script src="{{ url_for('static', filename='page-navigation.js') }}?v=11"></script>
 <div class="crm-offline-banner js-crm-offline-banner" hidden>Не удается обновить. Показана сохраненная версия.</div>
 <div class="mobile-standalone-boot-screen" aria-hidden="true">
@@ -1672,7 +1673,7 @@
   <script src="{{ url_for('static', filename='worker-offline-store.js') }}?v=1"></script>
   <script src="{{ url_for('static', filename='worker-offline.js') }}?v=5"></script>
   {% endif %}
-  <script src="{{ url_for('static', filename='script.js') }}?v=v738-reopened-remarks"></script>
+  <script src="{{ url_for('static', filename='script.js') }}?v=v739-developer-navigation"></script>
 {% if current_user.is_authenticated %}<script src="{{ url_for('static', filename='ai-assistant.js') }}?v=6"></script>{% endif %}
 </body>
 </html>

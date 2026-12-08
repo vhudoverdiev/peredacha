@@ -1,5 +1,5 @@
 <nav class="d-flex flex-wrap gap-2 mb-4" data-settings-tabs aria-label="Разделы настроек">
-{% for endpoint,label in [('main.site_settings','Настройки сайта'),('main.role_settings','Настройка доступа'),('main.users','Пользователи'),('main.user_new','Создать')] %}
+{% for endpoint,label in [('main.site_settings','Настройки сайта'),('main.landing_settings','Лендинг'),('main.demo_settings','Демо-доступ'),('main.role_settings','Настройка доступа'),('main.users','Пользователи'),('main.user_new','Создать')] if endpoint not in ['main.landing_settings', 'main.demo_settings'] or current_user.role == 'admin' %}
 <a class="btn {{ 'btn-primary' if request.endpoint==endpoint else 'btn-outline-secondary' }}" href="{{ url_for(endpoint) }}">{{ label }}</a>
 {% endfor %}
 </nav>

@@ -28,7 +28,6 @@
 {% endif %}
 </div>
 {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
-{% set composing = request.args.get('compose')=='1' or request.method=='POST' or edit %}
 {% if composing %}
 <section class="card content-card dev-news-editor">
 {% if mode=='messages' %}

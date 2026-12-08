@@ -45,11 +45,19 @@ def is_scheduled(update, now):
 def editor_context(error=None,edit=None):
     mode=request.values.get('mode','updates')
     page=max(1,min(request.args.get('page',1,type=int),10000))
-    updates=DeveloperUpdate.query.order_by(DeveloperUpdate.created_at.desc(),DeveloperUpdate.id.desc()).paginate(page=page,per_page=20,error_out=False)
-    messages=DeveloperPersonalMessage.query.options(selectinload(DeveloperPersonalMessage.recipient)).order_by(DeveloperPersonalMessage.created_at.desc(),DeveloperPersonalMessage.id.desc()).paginate(page=page,per_page=20,error_out=False)
-    recipients=User.query.filter(User.is_active.is_(True),User.role.notin_(WORKER_ROLES)).order_by(User.full_name,User.username).all()
+    composing = request.args.get('compose') == '1' or request.method == 'POST' or edit is not None
+    updates = messages = None
+    recipients = []
+    if not composing and mode != 'messages':
+        updates = DeveloperUpdate.query.order_by(DeveloperUpdate.created_at.desc(), DeveloperUpdate.id.desc()).paginate(page=page, per_page=20, error_out=False)
+    if not composing and mode == 'messages':
+        messages = DeveloperPersonalMessage.query.options(selectinload(DeveloperPersonalMessage.recipient)).order_by(
+            DeveloperPersonalMessage.created_at.desc(), DeveloperPersonalMessage.id.desc(),
+        ).paginate(page=page, per_page=20, error_out=False)
+    if composing and mode == 'messages':
+        recipients = User.query.filter(User.is_active.is_(True), User.role.notin_(WORKER_ROLES)).order_by(User.full_name, User.username).all()
     return render_template('developer_updates.html',updates=updates,messages=messages,recipients=recipients,
-        mode=mode,error=error,edit=edit,now=utc_now())
+        mode=mode,error=error,edit=edit,now=utc_now(),composing=composing)
 
 
 def write_limit():

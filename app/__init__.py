@@ -63,7 +63,7 @@ def _format_ru_datetime(value) -> str:
 def _is_static_asset_request() -> bool:
     endpoint = request.endpoint or ""
     path = request.path or ""
-    return endpoint == "static" or path.startswith("/static/") or endpoint == "main.service_worker" or path == "/service-worker.js" or path in {"/favicon.ico", "/apple-touch-icon.png", "/robots.txt"}
+    return endpoint in {"static", "landing_public.content", "landing_public.asset", "landing_public.preview_asset"} or path.startswith("/static/") or endpoint == "main.service_worker" or path == "/service-worker.js" or path in {"/favicon.ico", "/apple-touch-icon.png", "/robots.txt"}
 
 
 def _is_flask_push_cli_invocation() -> bool:
@@ -794,8 +794,13 @@ def create_app(config_class=Config):
     from app.auth import bp as auth_bp
     from app.routes import bp as main_bp
 
+    from app.demo_access import public_bp as demo_public_bp
+    from app.landing_editor import public_bp as landing_public_bp
+
     app.register_blueprint(auth_bp)
     app.register_blueprint(main_bp)
+    app.register_blueprint(landing_public_bp)
+    app.register_blueprint(demo_public_bp)
     from app.ai_assistant import bp as ai_bp
     app.register_blueprint(ai_bp)
     from app.project_context import install_project_context

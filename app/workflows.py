@@ -9,15 +9,15 @@ from flask import abort, current_app, flash, g, jsonify, redirect, render_templa
 from flask_login import current_user, login_required
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import load_only, selectinload
 
 from app import db
 from app.models import Appeal, AppealAttachment, AppealComment, Apartment, InspectionBooking, InspectionCallNote, InspectionSlot, Project, ROLE_ADMIN, ROLE_MANAGER, ROLE_OFFICE, ROLE_OFFICE_MANAGER, ROLE_SUPERVISOR, User
 from app.permissions import can_use_project_workflows, can_create_appeal
 from app.role_settings import allowed as access_allowed
-from app.routes import bp, selected_project, _project_apartment_options, _is_visible_apartment_row, _active_users_for_project, _group_project_apartments, _build_apartment_overview, _apartment_sort_value, PO_STATUS_THROWN, format_ru_datetime
+from app.routes import bp, selected_project, _project_apartment_options, _is_visible_apartment_row, _active_users_for_project, _group_project_apartments, _build_apartment_overview, _apartment_sort_value, _apartment_group_key, PO_STATUS_THROWN, format_ru_datetime
 from app.security import hit_rate_limit, validate_upload
-from app.services.inspection_schedule import has_prior_inspection, inspection_contact_lines, inspection_phone_lines
+from app.services.inspection_schedule import has_prior_inspection, inspection_contact_lines, inspection_phone_lines, booking_phone
 from app.services.task_service import parse_date, text_field_search_clause
 from app.time_utils import to_moscow_datetime, utc_now
 
@@ -435,6 +435,36 @@ def inspection_hub_urls(endpoint, values):
         values.setdefault('project_id', request.args.get('project_id', type=int) or (selected_project().id if selected_project() else None))
 
 
+def _inspection_booking_phones(project_id, bookings):
+    phones = {booking.id: booking_phone(booking) for booking in bookings}
+    missing = [booking for booking in bookings if not phones[booking.id] and booking.apartment]
+    if not missing:
+        return phones
+
+    def contact_key(apartment):
+        return _apartment_group_key(apartment), (apartment.building or '').strip().casefold()
+
+    missing_keys = {contact_key(booking.apartment) for booking in missing}
+    candidates = Apartment.query.filter_by(project_id=project_id).filter(Apartment.phone.isnot(None)).options(load_only(
+        Apartment.apartment_number, Apartment.construction_number, Apartment.building,
+        Apartment.premise_type, Apartment.source_row_id, Apartment.phone,
+    )).order_by(Apartment.id).all()
+    grouped_phones = {}
+    for apartment in candidates:
+        key = contact_key(apartment)
+        if key in missing_keys and _is_visible_apartment_row(apartment):
+            numbers = grouped_phones.setdefault(key, {})
+            for line in inspection_phone_lines(apartment.phone).splitlines():
+                digits = ''.join(char for char in line if char.isdigit())
+                if digits:
+                    if len(digits) == 11 and digits.startswith('8'):
+                        digits = '7' + digits[1:]
+                    numbers.setdefault(digits, line)
+    for booking in missing:
+        phones[booking.id] = '\n'.join(grouped_phones.get(contact_key(booking.apartment), {}).values())
+    return phones
+
+
 @bp.route('/inspections', endpoint='inspections')
 @bp.route('/records')
 @login_required
@@ -468,7 +498,7 @@ def records():
                            previous=previous, following=following, days=days, cancelled=cancelled, statuses=BOOKING_STATUSES,
                            leading=0, availability=request.args.get('availability')=='1', availability_end=(value + timedelta(days=62)).isoformat(),
                            has_prior_inspection=has_prior_inspection, inspection_contact_lines=inspection_contact_lines,
-                           inspection_phone_lines=inspection_phone_lines,
+                           booking_phones=_inspection_booking_phones(project.id, bookings) if view == 'day' else {},
                            can_manage_closed_interval=current_user.role in {ROLE_ADMIN, ROLE_OFFICE_MANAGER},
                            can_view_closed_slots=can_view_closed_slots,
                            can_configure_inspections=access_allowed(current_user, 'main.records_availability'),
@@ -775,7 +805,7 @@ def records_download():
     from app.services.inspection_schedule import render_schedule_png
     slots=InspectionSlot.query.filter_by(project_id=project.id,day=day).order_by(InspectionSlot.start_time).all()
     try:
-        output=render_schedule_png(project,day,bookings,slots)
+        output=render_schedule_png(project,day,bookings,slots,booking_phones=_inspection_booking_phones(project.id, bookings))
     except RuntimeError as error:
         flash(str(error), 'warning')
         return redirect(url_for('main.records',date=day.isoformat()))

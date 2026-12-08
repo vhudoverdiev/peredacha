@@ -12,6 +12,7 @@ import zipfile
 
 from flask import current_app
 
+from app.services.xml_text import strip_invalid_xml_chars
 from app.models import Apartment, Contractor, Project, STATUS_CONCESSION, Task, User, WorkPoint
 from app.services.filename import safe_filename_part
 
@@ -394,7 +395,7 @@ def _row(values: list[str], *, widths: list[int], bold: bool, align: str | None)
         width = widths[index] if index < len(widths) else widths[-1]
         paragraphs = "".join(
             _paragraph(line or " ", bold=bold, align=align, size=24, in_cell=True)
-            for line in str(value or "").splitlines() or [""]
+            for line in strip_invalid_xml_chars(str(value or "")).splitlines() or [""]
         )
         cells.append(f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>{paragraphs}</w:tc>')
     return '<w:tr><w:trPr><w:trHeight w:val="315"/></w:trPr>' + "".join(cells) + "</w:tr>"
@@ -507,7 +508,7 @@ def _run_xml(text: str, *, size: int, bold: bool = False, underline: bool = Fals
         f'{"<w:b/><w:bCs/>" if bold else ""}{"<w:u w:val=\"single\"/>" if underline else ""}'
         f'{color_xml}<w:sz w:val="{size}"/><w:szCs w:val="{size}"/></w:rPr>'
     )
-    safe_text = escape(text)
+    safe_text = escape(strip_invalid_xml_chars(text))
     xml_space = ' xml:space="preserve"' if text.startswith(" ") or text.endswith(" ") or "  " in text else ""
     return f"<w:r>{run_props}<w:t{xml_space}>{safe_text}</w:t></w:r>"
 

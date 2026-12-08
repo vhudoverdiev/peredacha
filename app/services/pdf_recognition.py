@@ -12,6 +12,7 @@ from typing import BinaryIO
 
 from app.services.task_service import VISIBLE_WORK_POINT_NUMBERS, parse_date
 from app.services.uid_service import normalize_text
+from app.services.xml_text import strip_invalid_xml_chars
 
 
 NO_REMARK_MARKERS = (
@@ -161,6 +162,7 @@ def _project_prefix(project_name: str | None) -> str:
 def _clean_recognized_text(text: str | None) -> str:
     value = str(text or "")
     value = value.replace("\r", "\n").replace("\x0c", "\n").replace("\xa0", " ")
+    value = strip_invalid_xml_chars(value)
     value = value.replace("No ", "№ ").replace("N ", "№ ")
     value = re.sub(r"[ \t]+", " ", value)
     value = re.sub(r"\n{3,}", "\n\n", value)

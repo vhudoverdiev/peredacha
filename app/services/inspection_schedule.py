@@ -29,6 +29,13 @@ def inspection_phone_lines(value):
     return '\n'.join(part.strip() for part in re.split(r'\n+|\s*[;,]\s*', text) if part.strip())
 
 
+def booking_phone(booking):
+    for value in (booking.contact_phone, booking.apartment.phone if booking.apartment else None):
+        if value and any(char.isdigit() for char in value):
+            return inspection_phone_lines(value)
+    return ''
+
+
 def has_prior_inspection(apartment, day):
     """A previous dated inspection, not the current scheduled appointment."""
     values = (apartment.inspection_date, apartment.inspection_date_backup,
@@ -65,7 +72,7 @@ def _font(size, bold=False):
     raise RuntimeError('Для изображения расписания нужен системный шрифт Arial или DejaVu Sans.')
 
 
-def render_schedule_png(project, day, bookings, slots=None):
+def render_schedule_png(project, day, bookings, slots=None, *, booking_phones=None):
     """Daily sheet in the supplied design, including available empty rows."""
     regular = _font(23)
     bold = _font(24, True)
@@ -112,7 +119,7 @@ def render_schedule_png(project, day, bookings, slots=None):
                   apartment.label() if apartment else '',
                   apartment.finishing_type if apartment else '',
                   (inspection_contact_lines(booking.contact or apartment.owner_name) + (' (ПО)' if has_prior_inspection(apartment, day) else '')) if booking else '',
-                  (booking.contact_phone or apartment.phone) if booking else '']
+                  (booking_phones[booking.id] if booking_phones is not None else booking_phone(booking)) if booking else '']
         if show_notes:
             values.append(notes.get(slot.id, ''))
         lines = [wrapped(value, width - 32) for value, width in zip(values, widths)]

@@ -1,0 +1,39 @@
+:root[data-landing-background] body {
+  background: var(--landing-custom-bg);
+}
+
+:root[data-landing-button] .button-primary {
+  background: var(--landing-custom-button);
+}
+
+:root[data-landing-button-text] .button-primary {
+  color: var(--landing-custom-button-text);
+}
+
+[data-landing-block][hidden] {
+  display: none !important;
+}
+
+.hero-card:has(.hero-visual[hidden]),
+.founder-section:has(.founder-card[hidden]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+:root[data-landing-ink] :is(.brand-title, .header-link) {
+  color: var(--ink);
+}
+
+:root[data-landing-feature-descriptions] .feature-item p {
+  display: block;
+  margin: .45rem 0 0;
+  color: var(--muted);
+  font-size: .9rem;
+}
+
+[data-landing-edited] {
+  overflow-wrap: anywhere;
+}
+
+:is(p, .founder-quote-text)[data-landing-edited] {
+  white-space: pre-line;
+}

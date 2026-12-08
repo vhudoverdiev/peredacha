@@ -18,6 +18,7 @@ from openpyxl.utils import column_index_from_string, get_column_letter
 from app.models import Apartment, SyncLog, Task, STATUS_DONE, STATUS_FINISHERS, STATUS_CONTRACTOR, STATUS_GUARANTEE, STATUS_CONCESSION
 from app.services.excel_import import inspect_remarks_workbook
 from app.services.filename import safe_filename_part
+from app.services.xml_text import strip_invalid_xml_chars
 from app.services.task_service import get_setting
 from app.work_points import display_point_number, is_retired_point_label
 from app.services.uid_service import extract_point_number
@@ -125,7 +126,7 @@ def build_export_path(filename_prefix: str, cache_key: str | None = None) -> Pat
 def _write_only_header_row(ws, headers: list[str], fill: PatternFill) -> None:
     row = []
     for value in headers:
-        cell = WriteOnlyCell(ws, value=value)
+        cell = WriteOnlyCell(ws, value=strip_invalid_xml_chars(value) if isinstance(value, str) else value)
         cell.font = Font(bold=True, color="111827")
         cell.fill = fill
         cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
@@ -138,7 +139,7 @@ def _write_only_data_row(ws, values: list[str], widths: list[float], row_index: 
     ws.row_dimensions[row_index].height = estimate_excel_row_height(values, widths)
     row = []
     for value in values:
-        cell = WriteOnlyCell(ws, value=value)
+        cell = WriteOnlyCell(ws, value=strip_invalid_xml_chars(value) if isinstance(value, str) else value)
         cell.alignment = Alignment(vertical="top", wrap_text=True)
         cell.border = THIN_BORDER
         row.append(cell)
@@ -406,9 +407,9 @@ def export_simple_tasks_excel(tasks: Iterable[Task], filename_prefix: str, title
     for apartment, group_tasks in _group_tasks_by_apartment(tasks):
         ws.append(
             [
-                _excel_premise_label(apartment) or "—",
-                _excel_finish_label(apartment),
-                _combined_task_lines(group_tasks, include_point=include_point_in_remarks),
+                strip_invalid_xml_chars(_excel_premise_label(apartment) or "—"),
+                strip_invalid_xml_chars(_excel_finish_label(apartment)),
+                strip_invalid_xml_chars(_combined_task_lines(group_tasks, include_point=include_point_in_remarks)),
             ]
         )
     apply_worksheet_style(ws, [24, 24, 120], report_header=report_header)
@@ -455,8 +456,8 @@ def export_remark_tasks_excel(tasks: Iterable[Task], filename_prefix: str, title
     open_headers = ["Помещение", "Отделка", "Замечания"]
     done_headers = [*open_headers, "Кем выполнено"]
     if title:
-        ws_open.append([title])
-        ws_done.append([title])
+        ws_open.append([strip_invalid_xml_chars(title)])
+        ws_done.append([strip_invalid_xml_chars(title)])
     ws_open.append(open_headers)
     ws_done.append(done_headers)
 
@@ -466,14 +467,14 @@ def export_remark_tasks_excel(tasks: Iterable[Task], filename_prefix: str, title
     )
     for ws, grouped_tasks, include_completed_by in sheet_groups:
         for apartment, group_tasks in _group_tasks_by_apartment(grouped_tasks):
-            remark_text = _combined_task_lines(group_tasks, include_status=False, include_point=False)
+            remark_text = strip_invalid_xml_chars(_combined_task_lines(group_tasks, include_status=False, include_point=False))
             row = [
-                _excel_premise_label(apartment) or "—",
-                _excel_finish_label(apartment),
+                strip_invalid_xml_chars(_excel_premise_label(apartment) or "—"),
+                strip_invalid_xml_chars(_excel_finish_label(apartment)),
                 remark_text,
             ]
             if include_completed_by:
-                row.append(_combined_completed_by(group_tasks))
+                row.append(strip_invalid_xml_chars(_combined_completed_by(group_tasks)))
             ws.append(row)
             _apply_remark_strike_style(ws.cell(row=ws.max_row, column=3), remark_text)
 

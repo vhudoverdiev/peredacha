@@ -1,8 +1,10 @@
 from datetime import datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 
 from config import Config
 from app import create_app, db
@@ -33,6 +35,7 @@ from app.services.excel_export import (
     _task_export_value,
     _task_remark_text,
     build_export_path,
+    export_remark_tasks_excel,
 )
 
 
@@ -186,6 +189,17 @@ class ExcelExportDatabaseContractsTests(unittest.TestCase):
         db.session.add(task)
         db.session.flush()
         return task
+
+    def test_remark_export_filters_invalid_xml_characters_before_strike_formatting(self):
+        task = self._task("invalid-office-text", description='Исправить «отко\x0bс» & раму')
+        with TemporaryDirectory() as directory:
+            with patch("app.services.excel_export.build_export_path", return_value=Path(directory) / "remarks.xlsx"):
+                path = export_remark_tasks_excel([task], "remarks")
+            workbook = load_workbook(path, rich_text=True)
+            cell = workbook["Не выполненные"]["C3"]
+            self.assertIn('Исправить «откос» & раму', str(cell.value))
+            self.assertTrue(any(getattr(getattr(run, "font", None), "strike", False) for run in cell.value))
+            self.assertIn("\x0b", task.description)
 
     def test_premise_labels_include_finish_and_support_missing_apartment(self):
         self.assertEqual(_excel_premise_label(None), "")

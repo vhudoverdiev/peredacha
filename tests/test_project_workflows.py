@@ -71,6 +71,51 @@ class ProjectWorkflowsTests(unittest.TestCase):
         self.assertIn('workflow-contact-phones', page)
         self.assertIn('7 921 490-58-00\n7 902 507-00-77', page)
 
+    def test_busy_day_png_uses_phone_from_matching_premise_rows(self):
+        from datetime import time
+        from unittest.mock import patch
+        from PIL import ImageDraw
+
+        self.login(self.manager)
+        day = date(2026, 10, 21)
+        other_project = Project(name='Другой объект')
+        db.session.add(other_project)
+        self.apartment.building = '1'
+        self.apartment.phone = None
+        db.session.add_all([
+            Apartment(project=self.project, apartment_number='0173', building='1',
+                      phone='+7 900 000-01-01; +7 900 000-01-02'),
+            Apartment(project=self.project, apartment_number='173', building='2', phone='+7 900 000-99-01'),
+            Apartment(project=other_project, apartment_number='173', building='1', phone='+7 900 000-99-02'),
+        ])
+        for index in range(14):
+            slot = InspectionSlot(project_id=self.project.id, day=day,
+                                  start_time=time(9 + index // 2, 30 * (index % 2)))
+            db.session.add(slot)
+            db.session.flush()
+            db.session.add(InspectionBooking(
+                slot_id=slot.id, active_slot_id=slot.id, apartment_id=self.apartment.id,
+                status='booked', contact_phone='+7 900 000-01-03' if index == 0 else '',
+            ))
+        db.session.commit()
+
+        labels = []
+        draw_text = ImageDraw.ImageDraw.text
+
+        def capture(draw, position, label, *args, **kwargs):
+            labels.append(label)
+            return draw_text(draw, position, label, *args, **kwargs)
+
+        with patch.object(ImageDraw.ImageDraw, 'text', capture):
+            response = self.client.get('/records/download', query_string={'date': day.isoformat()})
+        self.assertEqual(response.mimetype, 'image/png')
+        self.assertEqual(labels.count('+7 900 000-01-01'), 13)
+        self.assertEqual(labels.count('+7 900 000-01-02'), 13)
+        self.assertEqual(labels.count('+7 900 000-01-03'), 1)
+        self.assertNotIn('+7 900 000-99-01', labels)
+        self.assertNotIn('+7 900 000-99-02', labels)
+        response.close()
+
     def test_office_manager_can_filter_and_change_internal_status(self):
         self.manager.role = ROLE_OFFICE_MANAGER
         db.session.commit()
