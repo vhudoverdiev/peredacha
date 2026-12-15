@@ -1,5 +1,5 @@
 {% macro update_content(update) %}
-<div class="dev-news-icon" aria-hidden="true"><img class="dev-news-brand" src="{{ url_for('static',filename='brand-logo.png') }}" width="42" height="42" alt=""></div>
+<div class="dev-news-icon" aria-hidden="true"><img class="dev-news-brand" data-crm-logo="news" data-default-logo="{{ url_for('static',filename='brand-logo.png') }}" src="{{ crm_design_logos.get('news') or crm_design_logos.get('header') or crm_design_logos.get('default') or url_for('static', filename='brand-logo.png') }}" width="42" height="42" alt=""></div>
 <div class="dev-news-copy">
   <div class="dev-news-eyebrow">Худовердиев В · Обновления CRM{% if update %} · {{ update.published_at|msk_datetime('%d.%m.%Y') }}{% endif %}</div>
   <h2>{{ update.title if update else 'Новости от разработчика' }}</h2>
@@ -14,7 +14,7 @@
  data-news-url="{{ url_for('main.updates_card', personal=1 if news_card.personal_only else None) }}" data-news-now="{{ news_card.server_now.isoformat() }}Z"
  {% if news_card.expires_at %}data-news-expires="{{ news_card.expires_at.isoformat() }}Z"{% endif %} aria-label="Новости разработчика" aria-live="polite">
 {% if news_card.kind=='personal' %}
-  <div class="dev-news-icon" aria-hidden="true"><img class="dev-news-brand" src="{{ url_for('static',filename='brand-logo.png') }}" width="42" height="42" alt=""></div>
+  <div class="dev-news-icon" aria-hidden="true"><img class="dev-news-brand" data-crm-logo="news" data-default-logo="{{ url_for('static',filename='brand-logo.png') }}" src="{{ crm_design_logos.get('news') or crm_design_logos.get('header') or crm_design_logos.get('default') or url_for('static', filename='brand-logo.png') }}" width="42" height="42" alt=""></div>
   <div class="dev-news-copy">
     <div class="dev-news-eyebrow dev-news-personal-heading"><span class="dev-news-personal-badge"><i class="bi bi-envelope-paper-heart" aria-hidden="true"></i>{{ ((current_user.full_name or '').split()|first)|default(current_user.username,true) }}</span><span>Худовердиев В</span></div>
     <h2>{{ news_card.item.title }}</h2>

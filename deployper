@@ -1,0 +1,32 @@
+#!/bin/zsh
+set -euo pipefail
+
+project_dir="${0:A:h}"
+cd "$project_dir"
+branch=$(git branch --show-current)
+if [[ "$branch" != main ]]; then
+    echo 'Деплой разрешён только из ветки main' >&2
+    exit 1
+fi
+
+if [[ -n "$(git status --porcelain)" ]]; then
+    git add -A
+    if git diff --cached --name-only | rg '(^|/)(\.env($|\.)|.*\.(pem|key|p12|pfx)$)' | rg -v '(^|/)\.env\.example$' >/dev/null; then
+        echo 'В коммит попали файлы с возможными секретами. Деплой остановлен.' >&2
+        exit 1
+    fi
+    if ! git diff --cached --quiet; then
+        git commit -m "${1:-Deploy $(date '+%Y-%m-%d %H:%M:%S')}"
+    fi
+fi
+
+commit=$(git rev-parse HEAD)
+git push origin main
+
+ssh_key="$HOME/.ssh/serverper_ed25519"
+server=root@79.137.162.27
+port=59077
+scp -q -i "$ssh_key" -o BatchMode=yes -P "$port" deploy/deployper-server.sh "$server:/usr/local/sbin/deployper-server"
+ssh -i "$ssh_key" -o BatchMode=yes -p "$port" "$server" "chmod 700 /usr/local/sbin/deployper-server && /usr/local/sbin/deployper-server '$commit'"
+
+echo "Готово: GitHub и сервер на коммите $commit"

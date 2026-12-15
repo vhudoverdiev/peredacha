@@ -155,7 +155,7 @@ from app.services.task_service import (
     non_dop_agreement_work_point_clause,
 )
 from app.services.status_rules import is_problem_details_required
-from app.services.sync_rollback import apply_sync_rollback, build_project_rollback_data
+from app.services.sync_rollback import apply_sync_rollback, build_project_rollback_data, prune_sync_history, sync_history_cutoff
 from app.time_utils import to_moscow_datetime, utc_now
 from app.work_points import CONTRACTOR_POINT_LABELS
 from app.services.user_agent import (
@@ -309,7 +309,7 @@ SECTION_LOCK_CHOICES = [
         "label": "Помещения",
         "icon": "bi-building",
         "endpoints": {
-            "main.premise_new", "main.apartments", "main.apartments_export", "main.apartment_remarks_export", "main.apartment_source_export", "main.apartment_detail", "main.update_apartment_po_status",
+            "main.premise_new", "main.apartments", "main.apartments_export", "main.apartment_remarks_export", "main.apartments_remarks_export", "main.apartment_source_export", "main.apartment_detail", "main.update_apartment_po_status",
             "main.update_apartment_inspection_status", "main.update_apartment_inspection_date", "main.update_apartment_inspection_note",
             "main.delete_apartment_inspection_date", "main.update_apartment_comment", "main.update_apartment_office_manager_comment",
             "main.update_apartment_avr_status", "main.update_apartment_app_status", "main.update_apartment_addendum_status", "main.update_apartment_details",
@@ -2558,6 +2558,10 @@ def _visit_device_label(user_agent: str | None) -> str:
 
 
 def _is_mobile_phone_request(user_agent: str | None = None) -> bool:
+    if (user_agent is None and request.method == "GET" and request.args.get("_crm_design_preview") == "1"
+            and request.args.get("_crm_design_device") == "phone"
+            and current_user.is_authenticated and current_user.role == ROLE_ADMIN):
+        return True
     return is_mobile_phone_user_agent(user_agent or request.headers.get("User-Agent"))
 
 
@@ -2615,6 +2619,8 @@ def _mobile_phone_allowed_endpoints() -> set[str]:
         "main.material_request_detail",
         "main.apartments",
         "main.apartments_export",
+        "main.apartment_remarks_export",
+        "main.apartments_remarks_export",
         "main.apartment_detail",
         "main.apartment_source_export",
         "main.update_apartment_po_status",
@@ -2637,7 +2643,7 @@ def _mobile_phone_allowed_endpoints() -> set[str]:
             "main.assignment_issued_employee_export",
         })
     if current_user.role == ROLE_ADMIN:
-        allowed.update({"main.site_settings", "main.landing_settings", "main.landing_preview", "main.demo_settings", "main.developer_updates","main.developer_update_edit",
+        allowed.update({"main.site_settings", "main.crm_design_settings", "main.landing_settings", "main.landing_preview", "main.landing_draft_asset", "main.demo_settings", "main.developer_updates","main.developer_update_edit",
                         "main.developer_update_withdraw","main.developer_message_send","main.developer_message_revoke","main.developer_update_delete","main.developer_message_delete"})
     if can_use_project_workflows(current_user):
         allowed.update(PROJECT_WORKFLOW_ENDPOINTS)
@@ -3902,6 +3908,17 @@ def task_list():
 @bp.route("/contractors")
 @login_required
 def contractors_list():
+    if current_app.config.get("DEMO_MODE") and request.args.get("tour_contractor") == "1":
+        from app.demo_workspace import DEMO_CONTRACTOR
+
+        project = selected_project()
+        if project:
+            contractor = Contractor.query.filter_by(project_id=project.id, name=DEMO_CONTRACTOR).first()
+            if contractor:
+                return redirect(url_for(
+                    "main.contractors_list", contractor_id=contractor.id,
+                    tour=request.args.get("tour") if request.args.get("tour") in {"start", "continue"} else None,
+                ))
     return _task_list_response(contractor_page=True)
 
 
@@ -8534,6 +8551,7 @@ def _start_snapshot_sync_log(*, project: Project | None, source_type: str, sourc
         status="running",
         project_id=project.id if project else None,
     )
+    prune_sync_history()
     sync_log.rollback_data = build_project_rollback_data(project.id if project else None)
     db.session.add(sync_log)
     db.session.commit()
@@ -8946,7 +8964,7 @@ def task_new():
 @bp.route("/tasks/recognition", methods=["GET", "POST"])
 @login_required
 def task_recognition():
-    if _is_mobile_phone_request():
+    if _is_mobile_phone_request() and not current_app.config.get("DEMO_MODE"):
         flash("Распознавание актов доступно только на компьютере. На телефоне добавьте замечания вручную.", "info")
         return redirect(url_for("main.task_new", mode="manual"))
 
@@ -8961,7 +8979,18 @@ def task_recognition():
     allowed_point_numbers = {point["number"] for point in points}
     previews: list[dict] = []
 
-    if request.method == "POST":
+    demo_sample = current_app.config.get("DEMO_MODE") and (
+        (request.method == "GET" and request.args.get("tour") == "start")
+        or (request.method == "POST" and request.form.get("action") == "preview"
+            and request.form.get("demo_sample") == "1")
+    )
+    if demo_sample:
+        from app.demo_workspace import DEMO_ACT_NAME, DEMO_ACT_PATH
+
+        with DEMO_ACT_PATH.open("rb") as sample:
+            preview = recognize_pdf_act(sample, DEMO_ACT_NAME, project.name)
+        previews.append(_pdf_preview_to_dict(preview, project))
+    elif request.method == "POST":
         action = (request.form.get("action") or "").strip()
         if action == "preview":
             files = [file for file in request.files.getlist("pdf_files") if file and file.filename]
@@ -9192,7 +9221,10 @@ def task_recognition():
                             message += f". Не добавлена дата осмотра: достигнут лимит {MAX_APARTMENT_INSPECTIONS} дат"
                         flash(message, "success")
                         if target_apartment_id:
-                            return redirect(url_for("main.apartment_detail", apartment_id=target_apartment_id))
+                            return redirect(url_for(
+                                "main.apartment_detail", apartment_id=target_apartment_id,
+                                tour_result="recognition" if current_app.config.get("DEMO_MODE") else None,
+                            ))
                         return redirect(url_for("main.task_recognition"))
                     if inspection_date_limit_count:
                         db.session.commit()
@@ -10928,7 +10960,16 @@ def avr():
         filename = safe_avr_filename(project.name, values["apartment_number"], selected_apartment.premise_type)
         output_path = exports_dir / filename
         try:
-            build_avr_docx(output_path, values)
+            if current_app.config.get("DEMO_MODE"):
+                from app.crm_design import published_design
+
+                design = published_design()
+                filename_logo = design.get("logos", {}).get("sidebar") or design.get("logo")
+                directory = current_app.config.get("DEMO_PUBLISHED_LOGO_DIR")
+                logo_path = directory / filename_logo if directory and filename_logo else None
+                build_avr_docx(output_path, values, replace_logo=True, logo_path=logo_path)
+            else:
+                build_avr_docx(output_path, values)
         except Exception as exc:
             current_app.logger.exception("AVR document generation failed")
             flash(f"Не удалось сформировать АВР: {exc}", "danger")
@@ -11750,23 +11791,34 @@ def apartment_source_export(apartment_id):
                      mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
+@bp.post("/apartments/remarks/export", endpoint="apartments_remarks_export", defaults={"apartment_id": None})
 @bp.route("/apartments/<int:apartment_id>/remarks/export")
 @login_required
-def apartment_remarks_export(apartment_id: int):
+def apartment_remarks_export(apartment_id: int | None):
     project = selected_project()
     if project is None:
         return redirect(url_for("main.objects"))
-    apartment = db.session.get(Apartment, apartment_id) or abort(404)
-    if apartment.project_id != project.id:
+    bulk = apartment_id is None
+    if bulk:
+        selection = request.form.get("apartment_ids", "")
+        if not re.fullmatch(r"[1-9][0-9]{0,9}(?:,[1-9][0-9]{0,9})*", selection):
+            abort(400)
+        selected_ids = set(map(int, selection.split(",")))
+    else:
+        selected_ids = {apartment_id}
+    project_apartments = Apartment.query.filter_by(project_id=project.id).order_by(Apartment.id).all()
+    selected = {
+        item.id: item for item in project_apartments
+        if item.id in selected_ids and (not bulk or _is_visible_apartment_row(item))
+    }
+    if selected.keys() != selected_ids:
         abort(404)
-    group_key = _apartment_group_key(apartment)
-    apartment_ids = [
-        item.id
-        for item in Apartment.query.filter(Apartment.project_id == project.id).all()
-        if _is_visible_apartment_row(item) and _apartment_group_key(item) == group_key
-    ]
-    if not apartment_ids:
-        apartment_ids = [apartment.id]
+    group_keys = {_apartment_group_key(item) for item in selected.values()}
+    matching = {
+        item.id: key for item in project_apartments
+        if (key := _apartment_group_key(item)) in group_keys and _is_visible_apartment_row(item)
+    }
+    apartment_ids = list(matching) or list(selected_ids)
     tasks = (
         Task.query.join(Apartment).join(WorkPoint)
         .options(
@@ -11786,6 +11838,25 @@ def apartment_remarks_export(apartment_id: int):
         )
         .all()
     )
+    if bulk:
+        groups_with_tasks = {matching[task.apartment_id] for task in tasks}
+        empty_groups = {}
+        for item in selected.values():
+            key = matching[item.id]
+            if key not in groups_with_tasks:
+                empty_groups.setdefault(key, item)
+        path = export_remark_tasks_excel(
+            tasks, f"{project.name}_замечания_по_помещениям",
+            title="Замечания по выбранным помещениям",
+            empty_apartments=empty_groups.values(), unique_file=True,
+        )
+        try:
+            payload = BytesIO(path.read_bytes())
+        finally:
+            path.unlink(missing_ok=True)
+        download_name = f"{path.stem.rsplit('_', 1)[0]}.xlsx"
+        return send_file(payload, as_attachment=True, download_name=download_name)
+    apartment = selected[apartment_id]
     premise_label = apartment.full_label() if apartment.premise_type == "commercial" else apartment.label()
     filename_prefix = f"{project.name}_{premise_label}_помещение_замечания"
     path = export_remark_tasks_excel(tasks, filename_prefix, title=f"Карточка помещения: {premise_label}")
@@ -12641,6 +12712,8 @@ def role_settings():
             appeal_keys = {key for key, section, _, _ in ACTIONS if section == "appeals"}
             data[role]["actions"] = [key for key in data[role]["actions"] if key not in appeal_keys]
             data[role]["actions"].extend(key for key in previous_access["actions"] if key in appeal_keys)
+            if "premise_remarks_export_permissions_present" in request.form or previous_policy.get("premise_remarks_export_permissions_saved"):
+                data[role]["premise_remarks_export_permissions_saved"] = True
             if "premise_comment_permissions_present" in request.form:
                 data[role]["premise_comment_permissions_saved"] = True
             if "history_permissions_present" in request.form:
@@ -13275,7 +13348,7 @@ def sync_logs():
     if project is None:
         return redirect(url_for("main.objects"))
     mark_stale_running_sync_logs(project.id)
-    logs = SyncLog.query.filter(SyncLog.project_id == project.id).order_by(SyncLog.started_at.desc()).limit(100).all()
+    logs = SyncLog.query.filter(SyncLog.project_id == project.id, SyncLog.started_at >= sync_history_cutoff()).order_by(SyncLog.started_at.desc()).limit(100).all()
     return render_template("sync_logs.html", logs=logs, project=project, interrupted_message=SYNC_INTERRUPTED_MESSAGE)
 
 

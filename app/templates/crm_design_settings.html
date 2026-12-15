@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block layout_mode %}settings{% endblock %}
+{% block title %}Дизайн CRM{% endblock %}
+{% block content %}
+<div class="settings-page-shell">
+  <div class="page-head settings-page-head"><h1 class="page-title">Настройки</h1></div>
+  {% include "_settings_tabs.html" %}
+  <dialog open class="crm-constructor-shell" data-constructor-shell aria-label="Конструктор дизайна CRM">
+  <section class="crm-design-editor" data-crm-design-editor data-url="{{ url_for('main.crm_design_settings') }}"
+           data-csrf="{{ csrf_token() }}" data-draft='{{ design|tojson }}' data-published-design='{{ published_design|tojson }}'>
+    <div class="crm-design-toolbar">
+      <h2 class="section-title mb-0">Дизайн CRM</h2>
+      <button type="button" class="btn btn-outline-secondary" data-design-expand aria-pressed="false">Открыть конструктор</button>
+      <button type="button" class="btn btn-primary{% if config.DEMO_PUBLISHED_DESIGN %} d-none{% endif %}" data-design-publish>Опубликовать дизайн</button>
+    </div>
+    <div class="crm-design-toolbar">
+      <label class="crm-design-page">
+        <span class="form-label">Раздел для просмотра</span>
+        <select class="form-select" data-native-select data-design-page>
+          {% for url, label in pages %}<option value="{{ url }}">{{ label }}</option>{% endfor %}
+        </select>
+      </label>
+      <div class="btn-group" role="group" aria-label="Размер предпросмотра">
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-design-viewport="desktop" aria-pressed="true">Компьютер</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-design-viewport="phone" aria-pressed="false">Телефон</button>
+      </div>
+      <details class="crm-constructor-more">
+        <summary class="btn btn-outline-secondary">Ещё</summary>
+        <div class="crm-constructor-menu">
+          {% for key, (label, type, default) in fields.items() %}
+          <button type="button" class="crm-constructor-menu-action" data-design-key="{{ key }}">{{ label }}</button>
+          {% endfor %}
+          <button type="button" class="crm-constructor-menu-action" data-design-key="logo" data-design-logo-target="default">Логотип CRM</button>
+          {% for slot in ('news', 'tab') %}
+          <button type="button" class="crm-constructor-menu-action" data-design-key="logo" data-design-logo-target="{{ slot }}">{{ logo_slots[slot] }}</button>
+          {% endfor %}
+          <hr>
+          <button type="button" class="crm-constructor-menu-action" data-design-compare aria-pressed="false">Показать опубликованный дизайн</button>
+          <button type="button" class="crm-constructor-menu-action" data-design-stock>Исходный дизайн</button>
+          <button type="button" class="crm-constructor-menu-action" data-design-reset>Сбросить черновик</button>
+        </div>
+      </details>
+    </div>
+    <p class="small" data-design-status role="status">{{ 'Черновик сохранён' if has_draft else 'Выберите элемент на странице' }}</p>
+    <iframe class="crm-design-frame" data-design-frame title="Предпросмотр CRM" src="{{ pages[0][0] }}"
+            sandbox="allow-scripts allow-same-origin"></iframe>
+    <dialog class="crm-design-dialog" data-design-dialog aria-labelledby="crm-design-dialog-title">
+      <div class="crm-design-toolbar">
+        <h3 id="crm-design-dialog-title" class="section-title mb-0" data-design-title>Оформление</h3>
+        <button type="button" class="btn-close" aria-label="Закрыть" data-design-close></button>
+      </div>
+      {% for key, (label, type, default) in fields.items() if key != 'accent' %}
+      <label class="crm-design-field" data-design-field="{{ key }}" hidden>
+        <span>{{ label }}</span>
+        <input type="{{ type }}" data-default="{{ default }}" value="{{ design.get(key, default) }}"
+               {% if type == 'range' %}min="0" max="36" step="1"{% endif %}>
+      </label>
+      {% endfor %}
+      {% for key, label in [('accent', 'Основные кнопки'), ('button', 'Выбранная кнопка')] %}
+      <div class="crm-design-field crm-design-button-fields" data-design-field="{{ key }}" hidden>
+        <span class="visually-hidden">{{ label }}</span>
+        <label>Цвет фона <input type="color" data-button-style="color" data-default="#68a71a" value="#68a71a"></label>
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-reset-button-style="color">Сбросить цвет фона</button>
+        <label>Цвет текста <input type="color" data-button-style="ink" data-default="#ffffff" value="#ffffff"></label>
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-reset-button-style="ink">Автоматический цвет текста</button>
+        {% for prop, label, default in [('shade', 'Затемнение', 14), ('opacity', 'Непрозрачность фона', 100), ('glow', 'Подсветка', 0)] %}
+        <label>
+          {{ label }} <output data-button-output="{{ prop }}">{{ default }}%</output>
+          <input type="range" data-button-style="{{ prop }}" data-default="{{ default }}" min="0" max="100" value="{{ default }}">
+        </label>
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-reset-button-style="{{ prop }}">Сбросить</button>
+        {% endfor %}
+        {% if key == 'button' %}
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-design-inherit-button>Использовать общий стиль</button>
+        {% endif %}
+      </div>
+      {% endfor %}
+      <div class="crm-design-field" data-design-field="logo" hidden>
+        <span>Логотип CRM</span>
+        <label>
+          <span class="form-label">Где показывать</span>
+          <select class="form-select" data-native-select data-design-logo-slot>
+            <option value="default">Общий логотип</option>
+            {% for slot, label in logo_slots.items() %}<option value="{{ slot }}">{{ label }}</option>{% endfor %}
+          </select>
+        </label>
+        <img data-crm-logo-preview width="80" height="80" alt="Логотип CRM">
+        <input type="file" class="form-control" aria-label="Файл логотипа" accept="image/png,image/jpeg,image/webp">
+      </div>
+      <div class="crm-design-toolbar mt-4">
+        <button type="button" class="btn btn-outline-secondary" data-design-default>По умолчанию</button>
+        <button type="button" class="btn btn-primary" data-design-close>Готово</button>
+      </div>
+    </dialog>
+  </section>
+  </dialog>
+</div>
+{% endblock %}

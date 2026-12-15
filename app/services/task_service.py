@@ -2628,7 +2628,7 @@ def _grouped_premise_rows(query) -> dict[str, list]:
     for row in _premise_rows_from_query(query):
         if _row_premise_type(row) == "apartment" and is_service_premise_text(getattr(row, "apartment_number", None) or getattr(row, "construction_number", None)):
             continue
-        groups.setdefault(_premise_group_key(_row_to_premise(row)), []).append(row)
+        groups.setdefault(_premise_group_key(row), []).append(row)
     return groups
 
 
@@ -2663,12 +2663,11 @@ def object_card_stats(project_ids):
         if premise_type in count_keys:
             card[count_keys[premise_type]] += 1
         if premise_type == "apartment":
-            if _group_is_accepted(group):
+            status = _group_handover_status(group)
+            if status == "accepted":
                 card["transferred"] += 1
-            if _group_is_unsold(group):
-                card["not_transferred"] -= 1
-    for card in stats.values():
-        card["not_transferred"] = max(card["not_transferred"] + card["apartments"] - card["transferred"], 0)
+            elif status == "not_accepted":
+                card["not_transferred"] += 1
     return stats
 
 
@@ -2687,6 +2686,12 @@ def _group_is_unsold(rows: list) -> bool:
 
 def _group_is_accepted(rows: list) -> bool:
     return any(bool(getattr(row, "is_app_mode", False)) for row in rows)
+
+
+def _group_handover_status(rows: list) -> str:
+    if _group_is_unsold(rows):
+        return "unsold"
+    return "accepted" if _group_is_accepted(rows) else "not_accepted"
 
 
 def _row_premise_type(row) -> str:
@@ -2804,19 +2809,23 @@ def dashboard_stats(
     unsold = unsold_apartment_count + unsold_commercial_count + unsold_storeroom_count + unsold_parking_count
     not_accepted = max(total_apartments - accepted - unsold, 0)
 
-    inspection_rows = [rows for rows in grouped_rows.values() if not _group_is_unsold(rows)]
+    sold_groups = [
+        (rows, status) for rows in grouped_rows.values()
+        if (status := _group_handover_status(rows)) != "unsold"
+    ]
+    inspection_rows = [rows for rows, _ in sold_groups]
     inspected = sum(1 for rows in inspection_rows if _has_first_inspection(rows))
     not_inspected = max(len(inspection_rows) - inspected, 0)
     inspection_by_type = {}
     acceptance_by_type = {}
     for premise_type in ("apartment", "storeroom", "parking", "commercial"):
         type_rows = [
-            rows
-            for rows in inspection_rows
-            if rows and _row_premise_type(rows[0]) == premise_type
+            (rows, status)
+            for rows, status in sold_groups
+            if _row_premise_type(rows[0]) == premise_type
         ]
-        type_inspected = sum(1 for rows in type_rows if _has_first_inspection(rows))
-        type_accepted = sum(1 for rows in type_rows if _group_is_accepted(rows))
+        type_inspected = sum(1 for rows, _ in type_rows if _has_first_inspection(rows))
+        type_accepted = sum(1 for _, status in type_rows if status == "accepted")
         acceptance_by_type[premise_type] = {
             "accepted": type_accepted,
             "not_accepted": len(type_rows) - type_accepted,

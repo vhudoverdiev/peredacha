@@ -33,7 +33,7 @@
     const done=tasks.filter(t=>t.status==='done').length;root.querySelector('[data-worker-done-count]')?.replaceChildren(String(done));root.querySelector('[data-worker-left-count]')?.replaceChildren(String(tasks.length-done));
     if(window.__CRM_WORKER_OFFLINE__){root.querySelectorAll('.worker-task-text').forEach(e=>{e.tabIndex=0;e.setAttribute('role','button');e.setAttribute('aria-label','Открыть задачу');});filter();}channel?.postMessage({type:'render'});
   }
-  async function confirmAction(message){return window.crmShowConfirm?window.crmShowConfirm({title:'Подтвердите действие',message,okText:'Подтвердить',danger:true}):window.confirm(message);}
+  async function confirmAction(message){return window.crmShowConfirm?window.crmShowConfirm({title:'Подтвердите действие',message,okText:'Подтвердить',danger:true}):false;}
   async function refresh(){const data=await json('/worker-offline/snapshot');if(closing||disposed)throw Error('Страница закрыта');if(String(data.account_id)!==user){
       await S.put('meta',{key:'active',account:String(data.account_id)});
       account=null;root?.querySelector('[data-worker-task-list]')?.replaceChildren();

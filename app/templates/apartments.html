@@ -1,6 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Помещения{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='apartment-remark-selection.css', v=1) }}">
+{% endblock %}
 {% block content %}
+{% set can_export_remarks = role_action_access('main.apartments_remarks_export') %}
 {% set selected_finishing_groups = args.getlist('finishing_group') %}
 <div class="apartments-page" data-ajax-pagination-page="apartments">
 <div class="page-head apartments-page-head">
@@ -12,9 +16,28 @@
     {% if role_action_access('main.premise_new') %}
     <a class="btn btn-primary" href="{{ url_for('main.premise_new', project_id=project.id) }}"><i class="bi bi-plus-lg me-2"></i>Добавить помещение</a>
     {% endif %}
+    {% if can_export_remarks %}
+    <button type="button" class="btn btn-success" data-apartment-selection-toggle
+            aria-expanded="false" aria-controls="apartment-remarks-export" disabled>Скачать замечание</button>
+    {% endif %}
   <a class="btn btn-success" href="{{ url_for('main.apartments_export', **export_args) }}" data-ajax-pagination-sync="apartments-export"><i class="bi bi-file-earmark-excel me-2"></i>Скачать Excel</a>
   </div>
 </div>
+
+{% if can_export_remarks %}
+<form method="post" action="{{ url_for('main.apartments_remarks_export', _project=project.id) }}"
+      id="apartment-remarks-export" class="mb-3" hidden
+      data-apartment-export-selection="{{ current_user.id }}:{{ project.id }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="apartment_ids" value="">
+  <div class="d-flex flex-wrap align-items-center gap-2">
+    <span aria-live="polite">Выбрано: <b data-apartment-selection-count>0</b></span>
+    <button type="submit" class="btn btn-success" disabled>Скачать</button>
+    <button type="button" class="btn btn-outline-secondary" data-apartment-selection-clear disabled>Снять</button>
+    <button type="button" class="btn btn-outline-secondary" data-apartment-selection-cancel>Отмена</button>
+  </div>
+</form>
+{% endif %}
 
 <div class="card content-card mb-3">
   <div class="card-body">
@@ -113,6 +136,13 @@
   {% for row in rows %}
   {% set apartment = row.apartment %}
   <article class="apartment-card{% if row.mode == 'не продана' %} apartment-card-unsold{% endif %}">
+    {% if can_export_remarks %}
+    <label class="mb-2" data-apartment-selection-label hidden>
+      <input type="checkbox" class="form-check-input m-0" value="{{ apartment.id }}"
+             data-apartment-export-checkbox aria-label="Выбрать {{ apartment.label() }} для выгрузки" disabled>
+      <span>Выбрать</span>
+    </label>
+    {% endif %}
     <a class="apartment-card-link" href="{{ url_for('main.apartment_detail', apartment_id=apartment.id, back=request.full_path) }}">
     <div class="apartment-card-top">
       <div>
@@ -218,6 +248,9 @@
 {% endif %}
 
 </div>
+{% if can_export_remarks %}
+<script src="{{ url_for('static', filename='apartment-remark-selection.js', v=3) }}"></script>
+{% endif %}
 {% endblock %}
 
 {% block floating_support %}

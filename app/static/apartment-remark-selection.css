@@ -1,0 +1,8 @@
+.apartments-page.is-selecting-remarks-export .apartment-card,
+.apartments-page.is-selecting-remarks-export .apartment-card :is(a, label, input) {
+  cursor: pointer;
+}
+.apartments-page.is-selecting-remarks-export .apartment-card:has([data-apartment-export-checkbox]:checked) {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}

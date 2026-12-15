@@ -1,0 +1,19 @@
+<aside class="demo-tour" data-demo-tour hidden aria-labelledby="demo-tour-title"
+       data-page="{{ request.endpoint }}"
+       data-result="{{ request.args.get('tour_result', '') }}"
+       data-start="{{ '1' if request.args.get('tour') in ('start', 'continue') else '0' }}"
+       data-pages='{{ demo_tour_pages|tojson }}'>
+  <div class="demo-tour-header">
+    <span data-demo-tour-progress></span>
+    <button type="button" class="btn-close" data-demo-tour-close aria-label="Закрыть обучение"></button>
+  </div>
+  <div aria-live="polite">
+    <h2 id="demo-tour-title" data-demo-tour-title></h2>
+    <p data-demo-tour-text></p>
+  </div>
+  <div class="demo-tour-actions">
+    <button type="button" class="btn btn-outline-secondary btn-sm" data-demo-tour-focus>Показать на странице</button>
+    <a class="btn btn-primary btn-sm" data-demo-tour-next></a>
+    <button type="button" class="btn btn-primary btn-sm" data-demo-tour-finish hidden>Завершить</button>
+  </div>
+</aside>

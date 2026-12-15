@@ -117,6 +117,25 @@ def _snapshot_row(obj: Any, fields: list[str]) -> dict[str, Any]:
     return {field: _serialize_value(getattr(obj, field)) for field in fields}
 
 
+SYNC_HISTORY_RETENTION = timedelta(days=30)
+
+
+def sync_history_cutoff() -> datetime:
+    return utc_now() - SYNC_HISTORY_RETENTION
+
+
+def expired_sync_history():
+    return SyncLog.query.filter(
+        SyncLog.started_at < sync_history_cutoff(),
+        SyncLog.status != "running",
+    )
+
+
+def prune_sync_history() -> int:
+    """Remove expired versions and journal entries in the caller's transaction."""
+    return expired_sync_history().delete(synchronize_session="fetch")
+
+
 def build_project_rollback_data(project_id: int | None) -> str:
     """Сохраняет состояние объекта перед синхронизацией.
 
@@ -351,6 +370,8 @@ def apply_sync_rollback(log: SyncLog, *, commit: bool = True) -> tuple[bool, str
     ).scalar_one_or_none()
     if log is None:
         return False, "Запись синхронизации уже удалена"
+    if log.started_at and log.started_at < sync_history_cutoff():
+        return False, "Откат доступен в течение 30 дней после синхронизации."
     if log.source_type == "maintenance":
         return False, "Снимок обслуживания предназначен для восстановления разработчиком."
     if log.rolled_back_at:

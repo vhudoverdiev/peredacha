@@ -68,6 +68,9 @@ def _bucket_key(scope: str) -> str:
 def hit_rate_limit(scope: str, limit: int, window_seconds: int, *, subject: str | None = None) -> bool:
     now = time.time()
     key = f"{scope}:subject:{subject}" if subject is not None else _bucket_key(scope)
+    demo_workspace = current_app.config.get("DEMO_WORKSPACE_ID")
+    if demo_workspace:
+        key = f"demo:{demo_workspace}:{key}"
     bucket = _BUCKETS[key]
     while bucket and bucket[0] <= now - window_seconds:
         bucket.popleft()

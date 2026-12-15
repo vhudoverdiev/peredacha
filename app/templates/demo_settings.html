@@ -8,7 +8,11 @@
   <section class="card content-card">
     <div class="card-body">
       <h2 class="section-title">Демо-доступ</h2>
-      <p class="text-muted">По ссылке можно без входа посмотреть тестовый объект, помещения и замечания. Демо доступно только для просмотра.</p>
+      {% if full_demo_available %}
+      <p class="text-muted">По ссылке открывается бета-версия CRM с тестовыми данными. В ней можно работать и переключать роли.</p>
+      {% else %}
+      <p class="text-muted">Доступна обзорная версия. Для запуска полной демоверсии укажите отдельный адрес в настройке PEREDACHA_DEMO_ORIGIN.</p>
+      {% endif %}
       {% if demo_link %}
       <label class="form-label fw-semibold" for="demo-link">Ссылка действует до {{ expires|ru_datetime }}</label>
       <input id="demo-link" class="form-control mb-3" value="{{ demo_link }}" readonly>

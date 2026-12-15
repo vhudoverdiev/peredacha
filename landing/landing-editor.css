@@ -1,13 +1,101 @@
-:root[data-landing-background] body {
-  background: var(--landing-custom-bg);
+:root[data-landing-blue] {
+  --accent: #477db5;
+  --accent-strong: #315e8b;
+  --accent-soft: #e7f0fa;
+  --accent-wash: #719fce38;
 }
 
-:root[data-landing-button] .button-primary {
-  background: var(--landing-custom-button);
+:root[data-landing-blue] body {
+  background: linear-gradient(180deg, #f8fbff, #f4f7fb 38%, #eef4fa);
 }
 
-:root[data-landing-button-text] .button-primary {
-  color: var(--landing-custom-button-text);
+:root[data-landing-blue] .ambient--lime {
+  background: radial-gradient(circle, #79a8dc70, #b3ceec45 46%, transparent 68%);
+}
+
+:root[data-landing-blue] .ambient--ring {
+  border-color: #6094c52a;
+}
+
+:root[data-landing-blue] .button-primary {
+  background: linear-gradient(135deg, #4278ac, #2e5e91);
+  color: #fff;
+  box-shadow: 0 14px 28px #234e7c38;
+}
+
+:root[data-landing-blue] .button-primary:hover {
+  box-shadow: 0 18px 34px #234e7c4c;
+}
+
+:root[data-landing-blue] :is(.eyebrow, .module-index, .scroll-down, .founder-tag) {
+  color: var(--accent-strong);
+}
+
+:root[data-landing-blue] :is(.header-link, .feature-item, .button-secondary, .benefit-card + .benefit-card) {
+  border-color: #6094c535;
+}
+
+:root[data-landing-blue] .feature-icon {
+  background: linear-gradient(180deg, var(--accent-soft), #fff);
+  box-shadow: 0 10px 24px #315e8b14;
+}
+
+:root[data-landing-blue] :is(.benefit-strip, .founder-card, .module-card, .founder-photo-halo) {
+  background: linear-gradient(155deg, #fff, #edf4fa);
+  border-color: #6094c528;
+}
+
+:root[data-landing-blue] .founder-card::after,
+:root[data-landing-blue] .founder-cta::before {
+  background: radial-gradient(circle, var(--accent-wash), transparent 70%);
+}
+
+:root[data-landing-blue] .founder-cta {
+  background: radial-gradient(circle at top right, #659bd34a, transparent 40%),
+    linear-gradient(150deg, #162435, #101923 58%, #1a304a 120%);
+}
+
+:root[data-landing-blue] .founder-cta .eyebrow {
+  color: #a7c8ec;
+}
+
+:root[data-landing-hero-button] .hero-actions .button-primary {
+  background: var(--landing-hero-button);
+  color: var(--landing-hero-button-ink);
+}
+
+:root[data-landing-final-button] .founder-cta .button-primary {
+  background: var(--landing-final-button);
+  color: var(--landing-final-button-ink);
+}
+
+:root[data-landing-hero-button] .hero-actions .button-primary,
+:root[data-landing-final-button] .founder-cta .button-primary {
+  box-shadow: 0 14px 28px color-mix(in srgb, currentColor 14%, transparent);
+}
+
+:root[data-landing-tablet-glow] .ambient--lime {
+  background: radial-gradient(circle at 54% 46%, var(--landing-tablet-glow), transparent 67%);
+}
+
+:root[data-landing-tablet-glow] :is(.ambient--ring, .stage-ring) {
+  border-color: color-mix(in srgb, var(--landing-tablet-glow) 22%, transparent);
+}
+
+:root[data-landing-phone-preview] {
+  overflow: hidden;
+}
+
+:root[data-landing-phone-preview] body.landing-mobile-layout :is(.page-shell, .landing-scale-shell) {
+  min-height: 844px;
+}
+
+:root[data-landing-phone-preview] body.landing-mobile-layout .hero-card {
+  min-height: 760px;
+}
+
+:root[data-landing-phone-preview] body.landing-mobile-layout .hero-copy {
+  min-height: 756px;
 }
 
 [data-landing-block][hidden] {
@@ -17,10 +105,6 @@
 .hero-card:has(.hero-visual[hidden]),
 .founder-section:has(.founder-card[hidden]) {
   grid-template-columns: minmax(0, 1fr);
-}
-
-:root[data-landing-ink] :is(.brand-title, .header-link) {
-  color: var(--ink);
 }
 
 :root[data-landing-feature-descriptions] .feature-item p {
@@ -36,4 +120,32 @@
 
 :is(p, .founder-quote-text)[data-landing-edited] {
   white-space: pre-line;
+}
+
+.landing-edit-glow {
+  display: none;
+}
+
+:root[data-landing-editing] .landing-edit-glow {
+  display: block;
+  position: absolute;
+  right: max(1rem, 4vw);
+  top: 5.5rem;
+  z-index: 10;
+  border: 1px solid #718463;
+  border-radius: 999px;
+  padding: .45rem .8rem;
+  background: #fff;
+  color: #23351c;
+  cursor: pointer;
+}
+
+:root[data-landing-editing] [data-landing-editable] {
+  cursor: pointer;
+}
+
+:root[data-landing-editing] [data-landing-selected],
+:root[data-landing-editing] [data-landing-editable]:focus-visible {
+  outline: 2px solid #2966b0;
+  outline-offset: 3px;
 }

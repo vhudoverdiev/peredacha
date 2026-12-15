@@ -29,6 +29,7 @@
   };
   const blockTargets = {
     hero_visual: '.hero-visual',
+    tablet_glow: '.ambient--lime, .ambient--ring, .stage-ring',
     features: '.feature-grid',
     benefits: '.benefit-strip',
     modules: '.modules-section, .scroll-down',
@@ -40,14 +41,6 @@
     hero_image: '.tablet-screen img',
     portrait: '.founder-photo',
   };
-  const colorVariables = {
-    accent: '--accent',
-    background: '--landing-custom-bg',
-    ink: '--ink',
-    button: '--landing-custom-button',
-    button_text: '--landing-custom-button-text',
-  };
-
   for (const [prefix, selector, count, heading] of [
     ['feature', '.feature-grid > .feature-item', 4, 'h2'],
     ['benefit', '.benefit-strip > .benefit-card', 4, 'h2'],
@@ -106,18 +99,90 @@
     state.source = source;
     state.objectUrl = live && source && typeof source === 'object' ? URL.createObjectURL(source) : null;
     const path = typeof source === 'string' && /^\/landing-content\/assets\/[a-f0-9]{64}\.webp$/.test(source);
-    const url = state.objectUrl || (path ? new URL(source, api).href : null);
+    const draftPath = live && typeof source === 'string' && /^\/settings\/landing\/draft-assets\/[a-f0-9]{64}\.webp$/.test(source);
+    const url = state.objectUrl || (path || draftPath ? new URL(source, api).href : null);
     for (const [node, original] of state.nodes) node.setAttribute('src', url ?? original);
+    const favicon = path ? url + '?format=favicon&v=2' : url;
     for (const [node, href, type, sizes] of state.icons) {
-      node.setAttribute('href', url ?? href);
-      for (const [attr, value] of [['type', url ? 'image/webp' : type], ['sizes', url ? null : sizes]]) {
+      node.setAttribute('href', favicon ?? href);
+      for (const [attr, value] of [['type', path ? 'image/png' : (url ? null : type)], ['sizes', path ? '64x64' : (url ? null : sizes)]]) {
         if (value === null) node.removeAttribute(attr);
         else node.setAttribute(attr, value);
       }
     }
   }
 
-  function applyContent({ text = {}, colors = {}, hidden = [], images = {}, show_feature_descriptions = false }, api, live = false) {
+  function applyAccentOverrides(overrides) {
+    for (const key of ['hero_button', 'final_button', 'tablet_glow']) {
+      const property = '--landing-' + key.replaceAll('_', '-');
+      const value = overrides?.[key];
+      const valid = typeof value === 'string' && /^#[a-f0-9]{6}$/i.test(value);
+      root.toggleAttribute('data' + property.slice(1), valid);
+      if (!valid) {
+        root.style.removeProperty(property);
+        root.style.removeProperty(property + '-ink');
+        continue;
+      }
+      root.style.setProperty(property, value);
+      if (key === 'tablet_glow') continue;
+      const channels = value.slice(1).match(/../g).map(pair => parseInt(pair, 16) / 255)
+        .map(channel => channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4);
+      const luminance = .2126 * channels[0] + .7152 * channels[1] + .0722 * channels[2];
+      root.style.setProperty(property + '-ink', luminance > .179 ? '#000' : '#fff');
+    }
+  }
+
+  const buttonFonts = new Map([
+    ['system', 'system-ui, sans-serif'],
+    ['arial', 'Arial, sans-serif'],
+    ['georgia', 'Georgia, serif'],
+  ]);
+
+  function applyButtonEffects(effects, theme) {
+    const blue = theme === 'blue' || theme === 'neutral';
+    const isLevel = value => Number.isInteger(value) && value >= 0 && value <= 100;
+    for (const key of ['hero_button', 'final_button']) {
+      const button = document.querySelector(textTargets[key]);
+      if (!button) continue;
+      const {ink, font, shade, opacity, glow} = effects[key] || {};
+      const customColor = root.style.getPropertyValue('--landing-' + key.replaceAll('_', '-'));
+      const base = customColor || (blue ? '#4278ac' : '#8fd52b');
+      const defaultEnd = customColor || (blue ? '#2e5e91' : '#76bf19');
+      let background = '';
+      if (isLevel(shade) || isLevel(opacity)) {
+        const end = isLevel(shade) ? `color-mix(in srgb, black ${shade}%, ${base})` : defaultEnd;
+        const alpha = isLevel(opacity) ? opacity : 100;
+        background = `linear-gradient(135deg, color-mix(in srgb, ${base} ${alpha}%, transparent), color-mix(in srgb, ${end} ${alpha}%, transparent))`;
+      }
+      button.style.background = background;
+      button.style.color = typeof ink === 'string' && /^#[a-f0-9]{6}$/i.test(ink) ? ink : '';
+      button.style.fontFamily = buttonFonts.get(font) || '';
+      button.style.boxShadow = isLevel(glow)
+        ? (glow ? `0 0 28px color-mix(in srgb, ${base} ${glow}%, transparent)` : 'none')
+        : '';
+    }
+  }
+
+  const buttonLinks = new Map();
+
+  function applyDestinations(destinations, api) {
+    for (const key of ['hero_button', 'final_button']) {
+      const button = document.querySelector(textTargets[key]);
+      if (!button) continue;
+      if (!buttonLinks.has(key)) buttonLinks.set(key, button.getAttribute('href'));
+      const demo = destinations[key] === 'demo';
+      button.toggleAttribute('data-landing-demo-link', demo);
+      button.href = demo ? new URL('/landing-demo', api).href : buttonLinks.get(key);
+    }
+  }
+
+  function applyContent({ text = {}, theme = 'brand', accent_overrides = {}, button_effects = {}, destinations = {}, hidden = [], images = {}, show_feature_descriptions = false }, api, live = false) {
+    applyDestinations(destinations, api);
+    const labels = {...text};
+    for (const key of ['hero_button', 'final_button']) {
+      if (destinations[key] === 'demo' && !Object.hasOwn(labels, key)) labels[key] = 'Перейти в демо-доступ';
+    }
+    text = labels;
     root.toggleAttribute('data-landing-feature-descriptions', show_feature_descriptions === true);
     for (const key of new Set([...displayedText.keys(), ...Object.keys(text)])) {
       const value = Object.hasOwn(text, key) ? text[key] : undefined;
@@ -127,18 +192,10 @@
       if (value === undefined) displayedText.delete(key);
       else displayedText.set(key, value);
     }
-    const validColor = value => /^#[0-9a-f]{6}$/i.test(value);
-    function color(variable, value) {
-      if (value) root.style.setProperty(variable, value);
-      else root.style.removeProperty(variable);
-    }
-    for (const [key, property] of Object.entries(colorVariables)) {
-      const value = validColor(colors[key]) ? colors[key] : null;
-      color(property, value);
-      root.toggleAttribute('data-landing-' + key.replace('_', '-'), Boolean(value));
-    }
-    color('--accent-soft', validColor(colors.accent) ? 'color-mix(in srgb, ' + colors.accent + ' 15%, white)' : null);
-    color('--accent-strong', validColor(colors.accent) ? colors.accent : null);
+    root.toggleAttribute('data-landing-blue', theme === 'blue' || theme === 'neutral');
+
+    applyAccentOverrides(accent_overrides);
+    applyButtonEffects(button_effects, theme);
 
     // Combine overlapping rules, including the scroll shortcut tied to the modules.
     const visibility = new Map();
@@ -172,17 +229,78 @@
   }
 
   if (isPreview && new URLSearchParams(location.search).get('live') === '1') {
+    let onSelect;
+    let onExit;
+    let activeElement;
+    const editable = new Map();
+    for (const [kind, targets] of [['block', blockTargets], ['image', imageTargets], ['text', textTargets]]) {
+      for (const [key, selector] of Object.entries(targets)) {
+        if (selector === 'title' || key === 'tablet_glow') continue;
+        for (const node of document.querySelectorAll(selector)) {
+          editable.set(node, {key, kind});
+          node.setAttribute('data-landing-editable', '');
+        }
+      }
+    }
+    const glow = document.querySelector('.ambient--lime');
+    const glowButton = document.createElement('button');
+    glowButton.type = 'button';
+    glowButton.className = 'landing-edit-glow';
+    glowButton.textContent = 'Подсветка';
+    if (glow) {
+      glow.after(glowButton);
+      editable.set(glowButton, {key: 'tablet_glow', kind: 'block'});
+      glowButton.setAttribute('data-landing-editable', '');
+    }
+    window.setLandingEditHandlers = (select, exit) => { onSelect = select; onExit = exit; };
+    window.clearLandingSelection = () => {
+      activeElement?.removeAttribute('data-landing-selected');
+      activeElement = null;
+    };
+    window.enableLandingSelection = enabled => {
+      if (root.hasAttribute('data-landing-editing') === enabled) return;
+      root.toggleAttribute('data-landing-editing', enabled);
+      if (!enabled) window.clearLandingSelection();
+      for (const node of editable.keys()) {
+        if (!node.matches('a, button')) node.tabIndex = enabled ? 0 : -1;
+      }
+    };
+    function selectFromEvent(event) {
+      if (!root.hasAttribute('data-landing-editing')) return;
+      const node = event.target.closest('[data-landing-editable]');
+      let target = editable.get(node);
+      if (!target && event.type === 'click' && glow?.getClientRects().length) {
+        const bounds = glow.getBoundingClientRect();
+        if (event.clientX >= bounds.left && event.clientX <= bounds.right &&
+            event.clientY >= bounds.top && event.clientY <= bounds.bottom) {
+          target = editable.get(glowButton);
+        }
+      }
+      if (!target) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      window.clearLandingSelection();
+      activeElement = node || glowButton;
+      activeElement.setAttribute('data-landing-selected', '');
+      onSelect?.(target.key, target.kind);
+    }
+    document.addEventListener('click', selectFromEvent, true);
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape') onExit?.();
+      if (event.key === 'Enter' || event.key === ' ') selectFromEvent(event);
+    }, true);
+    window.setLandingPhonePreview = enabled => root.toggleAttribute('data-landing-phone-preview', enabled);
     window.renderLandingDraft = draft => applyContent(draft, location.origin, true);
     window.showLandingDraftSection = key => {
       const selector = Object.hasOwn(blockTargets, key) ? blockTargets[key]
         : Object.hasOwn(textTargets, key) ? textTargets[key] : null;
       const target = selector && document.querySelector(selector);
       if (!target || !target.getClientRects().length) return;
-      target.scrollIntoView({block: 'center', behavior: 'instant'});
+      if (!root.hasAttribute('data-landing-phone-preview')) target.scrollIntoView({block: 'center', behavior: 'instant'});
       target.getAnimations().filter(animation => animation.id === 'landing-draft-focus')
         .forEach(animation => animation.cancel());
       const highlight = target.animate(
-        [{outline: '3px solid #6caa2d', outlineOffset: '4px'},
+        [{outline: '3px solid var(--accent-strong)', outlineOffset: '4px'},
          {outline: '3px solid transparent', outlineOffset: '4px'}],
         {duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 1100},
       );
@@ -197,6 +315,9 @@
     }
     for (const type of ['click', 'auxclick', 'contextmenu']) document.addEventListener(type, blockNavigation, true);
   } else {
+    document.addEventListener('click', event => {
+      if (event.target.closest('a[data-landing-demo-link]')) event.stopImmediatePropagation();
+    }, true);
     void loadContent();
   }
 })();

@@ -132,6 +132,67 @@ class ApartmentDetailExcelExportTests(unittest.TestCase):
         finally:
             response.close()
 
+    def test_bulk_export_includes_selected_premises_and_their_remarks(self):
+        empty = Apartment(project=self.project, apartment_number="55")
+        unselected = Apartment(project=self.project, apartment_number="99")
+        db.session.add_all([empty, unselected])
+        db.session.commit()
+
+        page = self.client.get("/apartments?q=42")
+        self.assertIn(b"data-apartment-export-checkbox", page.data)
+        self.assertIn(b"/apartments/remarks/export", page.data)
+        response = self.client.post("/apartments/remarks/export", data={
+            "apartment_ids": f"{self.apartment.id},{empty.id},{self.apartment.id}",
+        })
+        self.assertEqual(response.status_code, 200)
+        workbook = load_workbook(BytesIO(response.data))
+        open_rows = list(workbook["Не выполненные"].values)[2:]
+        done_rows = list(workbook["Выполненные"].values)[2:]
+        self.assertEqual(len(open_rows), 2)
+        self.assertEqual(len(done_rows), 1)
+        self.assertIn("Открытое замечание", open_rows[0][2])
+        self.assertIn("55", open_rows[1][0])
+        self.assertEqual(open_rows[1][2], "Замечаний нет")
+        self.assertIn("Выполненное замечание", done_rows[0][2])
+
+    def test_role_can_disable_bulk_export_independently(self):
+        import json
+
+        from app.services.task_service import set_setting
+
+        self.user.role = "manager"
+        policy = {
+            "name": "Менеджер", "sections": ["apartments"], "actions": ["premise_export"],
+        }
+        path = "/apartments/remarks/export"
+        selection = {"apartment_ids": str(self.apartment.id)}
+
+        def save_policy():
+            set_setting("role_section_permissions", json.dumps({"manager": policy}))
+            db.session.commit()
+
+        save_policy()
+        self.assertEqual(self.client.post(path, data=selection).status_code, 200)
+        policy["premise_remarks_export_permissions_saved"] = True
+        save_policy()
+        self.assertNotIn(b"data-apartment-selection-toggle", self.client.get("/apartments").data)
+        self.assertEqual(self.client.post(path, data=selection).status_code, 403)
+        with self.client.get(f"/apartments/{self.apartment.id}/remarks/export") as single_export:
+            self.assertEqual(single_export.status_code, 200)
+        policy["actions"].append("premise_remarks_bulk_export")
+        save_policy()
+        self.assertEqual(self.client.post(path, data=selection).status_code, 200)
+
+    def test_bulk_export_rejects_empty_selection_and_foreign_premise(self):
+        foreign = Apartment(project=Project(name="Другой объект"), apartment_number="42")
+        db.session.add(foreign)
+        db.session.commit()
+        self.assertEqual(self.client.post("/apartments/remarks/export").status_code, 400)
+        response = self.client.post("/apartments/remarks/export", data={
+            "apartment_ids": f"{self.apartment.id},{foreign.id}",
+        })
+        self.assertEqual(response.status_code, 404)
+
     def test_apartment_detail_renders_owner_and_phone_on_desktop_and_mobile(self):
         for user_agent in (
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",

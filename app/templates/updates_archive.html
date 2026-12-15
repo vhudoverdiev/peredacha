@@ -3,7 +3,11 @@
 {% block content %}
 {% from "_developer_news_empty.html" import empty_card %}
 <section class="dev-news-archive">
-<div class="page-head"><div><h1 class="page-title">Обновления CRM</h1><p class="page-subtitle">Новые возможности, улучшения и исправления от разработчика.</p></div><a class="btn btn-outline-secondary" href="{{ url_for('main.dashboard') }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> На главную</a></div>
+<div class="page-head"><div><h1 class="page-title d-flex align-items-center gap-2">
+<img class="crm-updates-logo" data-crm-logo="news" data-default-logo="{{ url_for('static', filename='brand-logo.png') }}"
+     src="{{ crm_design_logos.get('news') or crm_design_logos.get('header') or crm_design_logos.get('default') or url_for('static', filename='brand-logo.png') }}"
+     width="42" height="42" alt="">
+Обновления CRM</h1><p class="page-subtitle">Новые возможности, улучшения и исправления от разработчика.</p></div><a class="btn btn-outline-secondary" href="{{ url_for('main.dashboard') }}"><i class="bi bi-arrow-left" aria-hidden="true"></i> На главную</a></div>
 <div class="dev-news-history">
 {% for update in updates.items %}<article class="card content-card dev-news-history-item"><time>Худовердиев В · {{ update.published_at|msk_datetime('%d.%m.%Y') }}</time><h2>{{ update.title }}</h2><p>{{ update.body }}</p></article>
 {% else %}{{ empty_card('Скоро здесь появятся обновления', 'bi-journal-richtext') }}{% endfor %}

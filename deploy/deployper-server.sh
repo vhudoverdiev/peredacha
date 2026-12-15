@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+project=/opt/peredacha
+target=${1:?Укажите SHA коммита}
+exec 9>/var/lock/peredacha-deploy.lock
+flock -n 9 || { echo 'Другой деплой уже выполняется' >&2; exit 1; }
+
+git_app() { runuser -u peredacha -- git -C "$project" "$@"; }
+previous=$(git_app rev-parse HEAD)
+
+rollback() {
+    result=$?
+    if (( result != 0 )); then
+        echo "Деплой не удался; возвращаю код $previous" >&2
+        git_app reset --hard "$previous" >&2 || true
+        systemctl restart peredacha.service || true
+    fi
+    exit "$result"
+}
+trap rollback EXIT
+
+git_app fetch --quiet origin main
+git_app cat-file -e "$target^{commit}"
+git_app merge-base --is-ancestor "$target" origin/main
+
+systemctl start peredacha-backup.service
+git_app reset --hard "$target"
+runuser -u peredacha -- "$project/venv/bin/pip" install -q -r "$project/requirements.txt"
+runuser -u peredacha -- "$project/venv/bin/python" -m compileall -q "$project/app"
+systemctl restart peredacha.service
+
+for attempt in $(seq 1 30); do
+    if systemctl is-active --quiet peredacha.service && curl --noproxy '*' -fsS -o /dev/null http://127.0.0.1:8000/login; then
+        trap - EXIT
+        echo "CRM обновлена: $target"
+        exit 0
+    fi
+    sleep 2
+done
+echo 'CRM не ответила после перезапуска' >&2
+exit 1

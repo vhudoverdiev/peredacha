@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Роль в демоверсии{% endblock %}
+{% block content %}
+<section class="card content-card">
+  <div class="card-body">
+    <h1 class="page-title">Роль в демоверсии</h1>
+    <p>Выберите, от чьего имени открыть тестовую CRM.</p>
+    <form method="post" class="d-flex flex-wrap gap-2">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      {% for role, label in roles.items() %}
+      <button class="btn {{ 'btn-success' if current_user.role == role else 'btn-outline-secondary' }}"
+              type="submit" name="role" value="{{ role }}">{{ label }}</button>
+      {% endfor %}
+    </form>
+  </div>
+</section>
+{% endblock %}

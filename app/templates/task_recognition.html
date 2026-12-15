@@ -16,6 +16,12 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="action" value="preview">
     <div class="card-body">
+      {% if config.DEMO_MODE %}
+      <div class="d-flex gap-2 flex-wrap mb-3" data-demo-act-tools>
+        <button class="btn btn-primary" type="submit" name="demo_sample" value="1" formnovalidate>Распознать учебный акт</button>
+        <a class="btn btn-outline-secondary" href="{{ url_for('demo_sample_act') }}" download>Скачать учебный PDF</a>
+      </div>
+      {% endif %}
       <div class="row g-3">
         <div class="col-12">
           <label class="form-label mb-0" for="recognitionFiles">PDF-акты</label>

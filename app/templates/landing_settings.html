@@ -2,7 +2,7 @@
 {% block layout_mode %}settings{% endblock %}
 {% block title %}Настройки лендинга{% endblock %}
 {% block extra_head %}
-<link rel="stylesheet" href="{{ url_for('static', filename='landing-workbench.css', v=2) }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='landing-workbench.css', v=10) }}">
 {% endblock %}
 {% block content %}
 <div class="settings-page-shell landing-workbench">
@@ -10,41 +10,135 @@
     <h1 class="page-title">Настройки</h1>
   </div>
   {% include "_settings_tabs.html" %}
-  <div class="landing-workbench-head">
-    <div>
-      <h2 class="section-title mb-1">Редактор лендинга</h2>
-      <p class="page-subtitle mb-0">Проверьте изменения в предпросмотре и опубликуйте, когда всё готово.</p>
-    </div>
-    <div class="d-flex flex-wrap gap-2">
-      <a class="btn btn-outline-secondary" href="{{ url_for('main.landing_preview') }}" target="_blank" rel="noopener">Опубликованная версия</a>
-      <button class="btn btn-outline-secondary" type="button" data-landing-reset hidden>Сбросить правки</button>
-      <button class="btn btn-primary" type="submit" form="landing-content-form">Опубликовать изменения</button>
-    </div>
-  </div>
   {% if errors %}
   <ul class="alert alert-danger ps-5" role="alert">
     {% for error in errors %}<li>{{ error }}</li>{% endfor %}
   </ul>
   {% endif %}
-  <div class="landing-workbench-grid">
-  <form id="landing-content-form" {% if errors %}data-unsaved{% endif %} method="post" action="{{ url_for('main.landing_settings') }}" enctype="multipart/form-data">
+  <dialog open class="crm-constructor-shell" data-constructor-shell aria-label="Конструктор лендинга">
+  <div class="landing-constructor" data-landing-constructor>
+        <div class="landing-section-picker">
+          <label>
+            <span class="form-label">Блок лендинга</span>
+            <select class="form-select" data-native-select data-landing-section-select>
+              <option value="" selected>Выберите блок</option>
+              {% for group in groups %}
+              {% set first = group.fields[0] %}
+              {% set anchor = group.block if group.block else ('brand_title' if first[0] == 'page_title' else first[0]) %}
+              <option value="{{ anchor }}">{{ first[2] if group.block else group.title }}</option>
+              {% endfor %}
+              <option value="tablet_glow">Подсветка за планшетом</option>
+            </select>
+          </label>
+          <button type="button" class="btn btn-outline-secondary" data-landing-expand aria-pressed="false">Открыть конструктор</button>
+          <button type="submit" class="btn btn-primary" form="landing-content-form">Опубликовать</button>
+          <details class="crm-constructor-more">
+            <summary class="btn btn-outline-secondary">Ещё</summary>
+            <div class="crm-constructor-menu">
+  <form method="post" action="{{ url_for('main.landing_settings') }}" class="crm-constructor-version-form" data-landing-activation>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="intent" value="activate">
+      <strong class="me-2">Версия на сайте</strong>
+      <button class="btn {{ 'btn-success btn-sm' if active_version == 'stock' else 'btn-outline-secondary btn-sm' }}"
+              name="version" value="stock" {% if active_version == 'stock' %}disabled{% endif %}>Исходная</button>
+      <button class="btn {{ 'btn-success btn-sm' if active_version == 'custom' else 'btn-outline-secondary btn-sm' }}"
+              name="version" value="custom" {% if active_version == 'custom' or not has_custom %}disabled{% endif %}>Своя</button>
+    </div>
+  </form>
+              <div class="crm-constructor-menu-row" aria-label="Версия для предпросмотра">
+                <strong>Предпросмотр</strong>
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-landing-preview-version="stock" aria-pressed="false">Исходная</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-landing-preview-version="custom" aria-pressed="true">Своя</button>
+              </div>
+              {% for key, label in [('theme', 'Тема'), ('images', 'Изображения'), ('visibility', 'Видимость')] %}
+              <button type="button" class="crm-constructor-menu-action" data-landing-panel-button="{{ key }}">{{ label }}</button>
+              {% endfor %}
+              <a class="crm-constructor-menu-action" href="{{ url_for('main.landing_preview') }}" target="_blank" rel="noopener">Открыть опубликованную версию</a>
+              <button class="crm-constructor-menu-action" type="button" data-landing-reset {% if not can_reset %}hidden{% endif %}>Сбросить правки</button>
+            </div>
+          </details>
+        </div>
+  <dialog class="landing-inspector" data-landing-inspector aria-labelledby="landing-inspector-title">
+  <form id="landing-content-form" method="post" action="{{ url_for('main.landing_settings') }}" enctype="multipart/form-data">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <nav class="landing-editor-tabs" aria-label="Что редактировать">
-      {% for key, label in [('text', 'Текст'), ('colors', 'Цвета'), ('images', 'Изображения'), ('visibility', 'Видимость')] %}
-      <button class="btn btn-outline-secondary btn-sm" type="button" data-landing-panel-button="{{ key }}" aria-pressed="{{ 'true' if key == 'text' else 'false' }}">{{ label }}</button>
-      {% endfor %}
-    </nav>
-    <section class="card content-card mb-3" data-landing-panel="colors">
-      <div class="card-body">
-        <h3 class="section-title mb-3">Оформление</h3>
-        <div class="row g-3">
-          {% for key, (label, default) in colors.items() %}
-          <label class="col-6 col-md-4 col-xl">
-            <span class="form-label d-block">{{ label }}</span>
-            <input class="form-control form-control-color" type="color" name="color_{{ key }}" data-landing-color="{{ key }}" data-default="{{ default }}" value="{{ content.colors.get(key, default) }}">
+    <div class="landing-inspector-header">
+      <h3 id="landing-inspector-title" class="section-title mb-0" data-landing-inspector-title>Редактирование</h3>
+      <button type="button" class="btn-close" aria-label="Закрыть настройки элемента" data-landing-inspector-close></button>
+    </div>
+    <section class="card content-card mb-3" data-landing-panel="theme" hidden>
+      <fieldset class="card-body">
+        <legend class="section-title mb-3">Цветовая тема</legend>
+        <div class="landing-theme-options">
+          {% for key, (label, description) in themes.items() %}
+          <label class="landing-theme-option">
+            <input class="form-check-input" type="radio" name="theme" value="{{ key }}" {% if content.theme == key %}checked{% endif %}>
+            <span class="landing-theme-sample landing-theme-sample--{{ key }}" aria-hidden="true"></span>
+            <span><strong>{{ label }}</strong><small>{{ description }}</small></span>
           </label>
           {% endfor %}
         </div>
+      </fieldset>
+    </section>
+    <section class="card content-card mb-3" data-landing-panel="accent" hidden>
+      <div class="card-body landing-accent-options">
+          {% for key, (label, default) in color_targets.items() %}
+          <div class="landing-accent-option" data-landing-accent-option="{{ key }}">
+            <label>
+              <input class="form-check-input me-1" type="checkbox" name="override_{{ key }}" value="1"
+                     {% if key in content.accent_overrides %}checked{% endif %}>
+              {{ label }}
+            </label>
+            <input type="color" class="form-control form-control-color" name="color_{{ key }}"
+                   data-landing-color="{{ key }}" data-default="{{ default }}" aria-label="{{ label }}"
+                   value="{{ content.accent_overrides.get(key, default) }}">
+            {% if key == 'tablet_glow' %}
+            <label class="w-100">
+              <input class="form-check-input me-1" type="checkbox" name="hidden" value="tablet_glow"
+                     {% if key in content.hidden %}checked{% endif %}>
+              Скрыть подсветку
+            </label>
+            {% else %}
+            {% set effects = content.button_effects.get(key, {}) %}
+            <fieldset class="landing-button-effects w-100" data-landing-button-effects="{{ key }}">
+              <legend class="fs-6 fw-semibold">Оформление кнопки</legend>
+              <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+                <label>
+                  <input class="form-check-input me-1" type="checkbox" name="custom_ink_{{ key }}" value="1"
+                         {% if 'ink' in effects %}checked{% endif %}>
+                  Свой цвет текста
+                </label>
+                <input class="form-control form-control-color" type="color" name="ink_{{ key }}"
+                       aria-label="Цвет текста" value="{{ effects.get('ink', '#ffffff') }}">
+              </div>
+              <label class="w-100 mb-2">
+                <span class="form-label">Шрифт кнопки</span>
+                <select class="form-select" name="font_{{ key }}" data-native-select>
+                  <option value="">Как на лендинге</option>
+                  {% for font, font_label in button_fonts.items() %}
+                  <option value="{{ font }}" {% if effects.get('font') == font %}selected{% endif %}>{{ font_label }}</option>
+                  {% endfor %}
+                </select>
+              </label>
+              {% for name, (level_label, placeholder) in button_levels.items() %}
+              <label class="w-100 mb-2">
+                <span class="form-label">{{ level_label }}, %</span>
+                <input class="form-control" type="number" name="{{ name }}_{{ key }}" min="0" max="100"
+                       step="1" placeholder="{{ placeholder }}" value="{{ effects.get(name, '') }}">
+              </label>
+              {% endfor %}
+              <button type="button" class="btn btn-outline-secondary btn-sm" data-landing-reset-button>Сбросить оформление кнопки</button>
+            </fieldset>
+            <label class="w-100">
+              <span class="form-label">Куда ведёт кнопка</span>
+              <select class="form-select" name="destination_{{ key }}" data-native-select data-landing-destination="{{ key }}">
+                <option value="login">В кабинет</option>
+                <option value="demo" {% if content.destinations.get(key) == 'demo' %}selected{% endif %}>В демо-доступ</option>
+              </select>
+            </label>
+            {% endif %}
+          </div>
+          {% endfor %}
       </div>
     </section>
     <section class="card content-card mb-3" data-landing-panel="images">
@@ -54,18 +148,16 @@
         <div class="row g-3">
           {% for key, (label, default, size) in assets.items() %}
           {% set current = content.images.get(key) %}
-          <div class="col-12 col-md-4">
+          <div class="col-12" data-landing-image-option="{{ key }}">
             <label class="form-label fw-semibold" for="landing-upload-{{ key }}">{{ label }}</label>
             <img class="d-block border rounded mb-2 object-fit-contain" width="160" height="90"
-                 src="{{ url_for('landing_public.asset', filename=current) if current else url_for('landing_public.preview_asset', filename=default) }}"
-                 alt="{{ label }}">
-            <input type="file" class="form-control" id="landing-upload-{{ key }}" name="{{ key }}" data-landing-image="{{ key }}" data-published="{{ url_for('landing_public.asset', filename=current) if current else '' }}" accept="image/png,image/jpeg,image/webp">
-            {% if current %}
-            <label class="form-check mt-2">
+                 src="{{ url_for('main.landing_draft_asset', filename=current) if current else url_for('landing_public.preview_asset', filename=default) }}"
+                 data-default-src="{{ url_for('landing_public.preview_asset', filename=default) }}" alt="{{ label }}">
+            <input type="file" class="form-control" id="landing-upload-{{ key }}" name="{{ key }}" data-landing-image="{{ key }}" data-saved-image="{{ url_for('main.landing_draft_asset', filename=current) if current else '' }}" accept="image/png,image/jpeg,image/webp">
+            <label class="form-check mt-2" data-landing-image-reset {% if not current %}hidden{% endif %}>
               <input class="form-check-input" type="checkbox" name="reset_{{ key }}" value="1">
               <span class="form-check-label">Вернуть исходное изображение</span>
             </label>
-            {% endif %}
           </div>
           {% endfor %}
         </div>
@@ -75,7 +167,7 @@
       <div class="card-body">
         <h3 class="section-title mb-3">Видимость разделов</h3>
         <div class="row g-2">
-          {% for key, label in blocks.items() %}
+          {% for key, label in blocks.items() if key != 'tablet_glow' %}
           <label class="col-12 col-md-6">
             <input class="form-check-input me-1" type="checkbox" name="hidden" value="{{ key }}" {% if key in content.hidden %}checked{% endif %}>
             Скрыть «{{ label }}»
@@ -90,34 +182,19 @@
     </section>
     <section class="card content-card mb-3" data-landing-panel="text">
       <div class="card-body">
-        <h3 class="section-title mb-3">Текст и карточки</h3>
-        <div class="landing-section-picker">
-          <label>
-            <span class="form-label">Блок лендинга</span>
-            <select class="form-select" data-native-select data-landing-section-select>
-              {% for group in groups %}
-              {% set first = group.fields[0] %}
-              {% set anchor = group.block if group.block else ('brand_title' if first[0] == 'page_title' else first[0]) %}
-              <option value="{{ anchor }}">{{ first[2] if group.block else group.title }}</option>
-              {% endfor %}
-            </select>
-          </label>
-          <button type="button" class="btn btn-outline-secondary" data-landing-jump>Показать блок</button>
-        </div>
         {% for group in groups %}
         {% set first = group.fields[0] %}
         {% set anchor = group.block if group.block else ('brand_title' if first[0] == 'page_title' else first[0]) %}
-        <details class="border rounded p-3 mb-2" data-landing-section="{{ anchor }}" {% if loop.first %}open{% endif %}>
-          <summary class="fw-semibold">{{ group.title }}</summary>
-          <div class="row g-3 mt-1">
+        <div data-landing-section="{{ anchor }}" data-landing-section-title="{{ group.title }}">
+          <div class="landing-text-fields mt-2">
             {% if group.block %}
-            <label class="col-12">
+            <label>
               <input class="form-check-input me-1" type="checkbox" name="hidden" value="{{ group.block }}" {% if group.block in content.hidden %}checked{% endif %}>
               Скрыть эту карточку
             </label>
             {% endif %}
             {% for key, label, default, limit in group.fields %}
-            <label class="{{ 'col-12' if limit >= 250 else 'col-12 col-md-6' }}">
+            <label data-landing-text-option="{{ key }}">
               <span class="form-label d-block">{{ label }}</span>
               {% if limit >= 250 %}
               <textarea class="form-control" rows="3" name="{{ key }}" data-landing-text data-default="{{ default }}" maxlength="{{ limit }}">{{ content.text.get(key, default) }}</textarea>
@@ -127,17 +204,22 @@
             </label>
             {% endfor %}
           </div>
-        </details>
+        </div>
         {% endfor %}
       </div>
     </section>
-    <button class="btn btn-primary" type="submit"><i class="bi bi-check2 me-1" aria-hidden="true"></i>Опубликовать изменения</button>
+
+    <div class="landing-inspector-footer">
+      <button type="button" class="btn btn-primary" data-landing-inspector-close>Готово</button>
+    </div>
   </form>
+  </dialog>
+  <div class="landing-workbench-grid">
   <aside class="card content-card landing-preview-panel" aria-label="Предпросмотр лендинга">
     <div class="landing-preview-toolbar">
       <div>
-        <h3 class="section-title mb-1">Предпросмотр</h3>
-        <span class="text-muted small" data-landing-draft-status aria-live="polite">Опубликованная версия</span>
+        <h3 class="section-title mb-1">Редактор лендинга</h3>
+        <span class="text-muted small" data-landing-draft-status aria-live="polite">{{ "Черновик сохранён" if has_draft else "Изменений нет" }}</span>
       </div>
       <div class="landing-editor-tabs mb-0" aria-label="Размер предпросмотра">
         <button class="btn btn-outline-secondary btn-sm" type="button" data-landing-device="desktop" aria-pressed="true">Компьютер</button>
@@ -151,5 +233,7 @@
   </aside>
   </div>
 </div>
-<script src="{{ url_for('static', filename='landing-workbench.js', v=2) }}"></script>
+</dialog>
+</div>
+<script src="{{ url_for('static', filename='landing-workbench.js', v=13) }}"></script>
 {% endblock %}

@@ -8,7 +8,7 @@ from tempfile import NamedTemporaryFile
 
 from flask import (
     Blueprint, Response, abort, current_app, flash, jsonify, redirect, render_template, request,
-    send_from_directory, url_for,
+    send_file, send_from_directory, url_for,
 )
 from flask_login import current_user, login_required
 from PIL import Image, ImageOps
@@ -17,19 +17,31 @@ from app import db
 from app.landing_markup import connect_editor
 from app.models import ROLE_ADMIN
 from app.routes import bp
+from app.services.favicon import rounded_favicon
 from app.services.task_service import get_setting, set_setting
 
 public_bp = Blueprint("landing_public", __name__)
 LANDING_DIR = Path(__file__).resolve().parents[1] / "landing"
 GROUPS = json.loads(Path(__file__).with_name("landing_fields.json").read_text(encoding="utf-8"))
 TEXT_FIELDS = {key: (label, default, limit) for group in GROUPS for key, label, default, limit in group["fields"]}
-COLORS = {
-    "accent": ("Акцентный цвет", "#93d72b"),
-    "background": ("Фон страницы", "#f6f8ef"),
-    "ink": ("Основной текст", "#101828"),
-    "button": ("Фон основных кнопок", "#8fd52b"),
-    "button_text": ("Текст на основных кнопках", "#ffffff"),
+THEMES = {
+    "brand": ("Фирменная зелёная", "Зелёные акценты и светлый фон"),
+    "blue": ("Синий акцент", "Приглушённый синий для кнопок и декоративных деталей"),
 }
+COLOR_TARGETS = {
+    "hero_button": ("Кнопка «Перейти в кабинет»", "#8fd52b"),
+    "final_button": ("Кнопка в заключительном блоке", "#8fd52b"),
+    "tablet_glow": ("Подсветка за планшетом", "#96d23c"),
+}
+BUTTON_DESTINATIONS = ("hero_button", "final_button")
+HEX_COLOR = re.compile(r"#[a-fA-F0-9]{6}")
+BUTTON_FONTS = {"system": "Системный", "arial": "Arial", "georgia": "Georgia"}
+BUTTON_LEVELS = {
+    "shade": ("Затемнение", 0),
+    "opacity": ("Непрозрачность фона", 100),
+    "glow": ("Подсветка", 0),
+}
+DEFAULT_THEME = "brand"
 ASSETS = {
     "logo": ("Логотип", "assets/brand-logo.png", 384),
     "hero_image": ("Изображение интерфейса", "assets/crm-dashboard-laptop.jpg", 1600),
@@ -37,6 +49,7 @@ ASSETS = {
 }
 BLOCKS = {
     "hero_visual": "Изображение на первом экране",
+    "tablet_glow": "Подсветка за планшетом",
     "features": "Ключевые возможности",
     "benefits": "Преимущества",
     "modules": "Рабочие модули",
@@ -44,24 +57,73 @@ BLOCKS = {
     "founder": "Комментарий разработчика",
 }
 CARD_BLOCKS = {group["block"] for group in GROUPS if "block" in group}
-COLOR_PATTERN = re.compile(r"#[0-9a-f]{6}")
 ASSET_PATTERN = re.compile(r"[a-f0-9]{64}\.webp")
 MAX_IMAGE_BYTES = 4 * 1024 * 1024
 
 
-def _content():
-    saved = json.loads(get_setting("landing_content", "{}") or "{}")
+def _button_effects(values):
+    effects = {}
+    for key in BUTTON_DESTINATIONS:
+        style = values.get(key)
+        if not isinstance(style, dict):
+            continue
+        valid = {}
+        ink = style.get("ink")
+        if isinstance(ink, str) and HEX_COLOR.fullmatch(ink):
+            valid["ink"] = ink.lower()
+        font = style.get("font")
+        if isinstance(font, str) and font in BUTTON_FONTS:
+            valid["font"] = font
+        for name in BUTTON_LEVELS:
+            value = str(style.get(name, ""))
+            if re.fullmatch(r"[0-9]{1,3}", value) and int(value) <= 100:
+                valid[name] = int(value)
+        if valid:
+            effects[key] = valid
+    return effects
+
+
+def _content(setting="landing_content"):
+    saved = json.loads(get_setting(setting, "{}") or "{}") if setting else {}
+    theme = saved.get("theme")
+    if theme == "neutral":
+        theme = "blue"
     return {
         "text": saved.get("text", {}),
-        "colors": saved.get("colors", {}),
+        "theme": theme if isinstance(theme, str) and theme in THEMES else DEFAULT_THEME,
+        "accent_overrides": {
+            key: value for key, value in (saved.get("accent_overrides") or {}).items()
+            if key in COLOR_TARGETS and isinstance(value, str) and HEX_COLOR.fullmatch(value)
+        },
+        "button_effects": _button_effects(saved.get("button_effects") or {}),
+        "destinations": {
+            key: "demo" for key in BUTTON_DESTINATIONS if (saved.get("destinations") or {}).get(key) == "demo"
+        },
         "hidden": saved.get("hidden", []),
         "show_feature_descriptions": saved.get("show_feature_descriptions", False),
         "images": saved.get("images", {}),
     }
 
 
-def _asset_dir():
-    return Path(current_app.config["UPLOAD_FOLDER"]) / "landing-content"
+def _active_version():
+    existing = _content()
+    default = "custom" if existing != _content(None) else "stock"
+    return get_setting("landing_active_version", default) or default
+
+
+def _draft():
+    if get_setting("landing_draft"):
+        return _content("landing_draft")
+    return _content()
+
+
+def _asset_dir(draft=False):
+    return Path(current_app.config["UPLOAD_FOLDER"]) / ("landing-draft" if draft else "landing-content")
+
+
+def _draft_image_urls(images):
+    return {key: url_for("main.landing_draft_asset", filename=name) for key, name in images.items()}
+
 
 
 def _prepare_image(upload, max_side):
@@ -82,9 +144,9 @@ def _prepare_image(upload, max_side):
     return output.getvalue()
 
 
-def _store_image(data):
+def _store_image(data, *, draft=False):
     name = hashlib.sha256(data).hexdigest() + ".webp"
-    directory = _asset_dir()
+    directory = _asset_dir(draft)
     directory.mkdir(parents=True, exist_ok=True)
     target = directory / name
     if not target.is_file():
@@ -104,12 +166,34 @@ def _store_image(data):
 def landing_settings():
     if current_user.role != ROLE_ADMIN:
         abort(403)
-    content = _content()
+    content = _draft()
+    active_version = _active_version()
     errors = []
     if request.method == "POST":
+        intent = request.form.get("intent", "publish")
+        if intent == "activate":
+            version = request.form.get("version")
+            if version not in {"stock", "custom"} or (version == "custom" and not get_setting("landing_content")):
+                abort(400)
+            set_setting("landing_active_version", version)
+            db.session.commit()
+            flash("Версия лендинга переключена.", "success")
+            return redirect(url_for("main.landing_settings"), code=303)
+        if intent == "reset":
+            set_setting("landing_draft", json.dumps(_content(None), ensure_ascii=False))
+            db.session.commit()
+            return redirect(url_for("main.landing_settings"), code=303)
+        if intent not in {"draft", "publish"}:
+            abort(400)
         images = content["images"].copy()
+        theme = request.form.get("theme", content["theme"])
+        if theme == "neutral":
+            theme = "blue"
+        if theme not in THEMES:
+            errors.append("Выберите одну из двух тем лендинга.")
+            theme = content["theme"]
         content = {
-            "text": {}, "colors": {}, "images": images, "hidden": [],
+            "text": {}, "theme": theme, "images": images, "hidden": [],
             "show_feature_descriptions": request.form.get("show_feature_descriptions") == "1",
         }
         for key, (label, default, limit) in TEXT_FIELDS.items():
@@ -118,12 +202,26 @@ def landing_settings():
                 errors.append(f"«{label}» — максимум {limit} символов.")
             if value != default:
                 content["text"][key] = value
-        for key, (label, default) in COLORS.items():
-            value = request.form.get(f"color_{key}", default).lower()
-            if not COLOR_PATTERN.fullmatch(value):
+        content["destinations"] = {
+            key: "demo" for key in BUTTON_DESTINATIONS if request.form.get(f"destination_{key}") == "demo"
+        }
+        content["button_effects"] = _button_effects({
+            key: {
+                "ink": request.form.get(f"ink_{key}") if request.form.get(f"custom_ink_{key}") == "1" else None,
+                "font": request.form.get(f"font_{key}"),
+                **{name: request.form.get(f"{name}_{key}") for name in BUTTON_LEVELS},
+            }
+            for key in BUTTON_DESTINATIONS
+        })
+        content["accent_overrides"] = {}
+        for key, (label, _) in COLOR_TARGETS.items():
+            if request.form.get(f"override_{key}") != "1":
+                continue
+            value = request.form.get(f"color_{key}", "")
+            if HEX_COLOR.fullmatch(value):
+                content["accent_overrides"][key] = value.lower()
+            else:
                 errors.append(f"Выберите корректный цвет для поля «{label}».")
-            elif value != default:
-                content["colors"][key] = value
         content["hidden"] = sorted(set(request.form.getlist("hidden")) & (BLOCKS.keys() | CARD_BLOCKS))
 
         prepared = {}
@@ -137,15 +235,46 @@ def landing_settings():
             elif request.form.get(f"reset_{key}") == "1":
                 images.pop(key, None)
         if not errors:
-            images.update({key: _store_image(data) for key, data in prepared.items()})
-            set_setting("landing_content", json.dumps(content, ensure_ascii=False))
+            images.update({key: _store_image(data, draft=True) for key, data in prepared.items()})
+            if intent == "draft":
+                set_setting("landing_draft", json.dumps(content, ensure_ascii=False))
+                db.session.commit()
+                return jsonify(images=_draft_image_urls(images))
+            for filename in set(images.values()):
+                source = _asset_dir(True) / filename
+                if source.is_file():
+                    _store_image(source.read_bytes())
+            serialized = json.dumps(content, ensure_ascii=False)
+            set_setting("landing_content", serialized)
+            set_setting("landing_draft", None)
+            set_setting("landing_active_version", "custom")
             db.session.commit()
-            flash("Изменения лендинга опубликованы.", "success")
+            flash("Своя версия лендинга опубликована.", "success")
             return redirect(url_for("main.landing_settings"), code=303)
+        if intent == "draft":
+            return jsonify(errors=errors), 400
     return render_template(
-        "landing_settings.html", content=content, groups=GROUPS, colors=COLORS,
-        assets=ASSETS, blocks=BLOCKS, errors=errors,
+        "landing_settings.html", content=content, groups=GROUPS, themes=THEMES,
+        assets=ASSETS, blocks=BLOCKS, errors=errors, color_targets=COLOR_TARGETS,
+        button_fonts=BUTTON_FONTS, button_levels=BUTTON_LEVELS,
+        active_version=active_version, has_custom=bool(get_setting("landing_content")),
+        has_draft=bool(get_setting("landing_draft")), can_reset=content != _content(None) or bool(errors),
     ), 400 if errors else 200
+
+
+@bp.get("/settings/landing/draft-assets/<filename>")
+@login_required
+def landing_draft_asset(filename):
+    if current_user.role != ROLE_ADMIN:
+        abort(403)
+    if not ASSET_PATTERN.fullmatch(filename):
+        abort(404)
+    directory = _asset_dir(True)
+    if not (directory / filename).is_file():
+        directory = _asset_dir()
+    response = send_from_directory(directory, filename, mimetype="image/webp")
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @bp.get("/settings/landing/preview/")
@@ -189,7 +318,7 @@ def preview_asset(filename):
 
 @public_bp.get("/landing-content.json")
 def content():
-    published = _content()
+    published = _content(None) if _active_version() == "stock" else _content()
     published["images"] = {key: url_for("landing_public.asset", filename=name)
                            for key, name in published["images"].items()}
     response = jsonify(published)
@@ -198,10 +327,30 @@ def content():
     return response
 
 
+@public_bp.get("/landing-demo")
+def landing_demo():
+    from app.demo_access import _active_demo, _private_headers, _signer
+    from app.demo_workspace import demo_origin
+
+    demo = _active_demo() if _active_version() == "custom" and _content()["destinations"] else None
+    if not demo:
+        return render_template("demo_public.html", available=False), 404, _private_headers()
+    token = _signer().dumps(demo["generation"])
+    origin = demo_origin(current_app.config.get("DEMO_ORIGIN")) or ""
+    return redirect(origin + url_for("demo_public.show", token=token), code=303), _private_headers()
+
+
 @public_bp.get("/landing-content/assets/<filename>")
 def asset(filename):
     if not ASSET_PATTERN.fullmatch(filename):
         abort(404)
-    response = send_from_directory(_asset_dir(), filename, mimetype="image/webp", max_age=31536000)
+    if request.args.get("format") == "favicon":
+        try:
+            png = rounded_favicon(_asset_dir() / filename)
+        except OSError:
+            abort(404)
+        response = send_file(png, mimetype="image/png", max_age=31536000)
+    else:
+        response = send_from_directory(_asset_dir(), filename, mimetype="image/webp", max_age=31536000)
     response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
     return response

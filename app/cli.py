@@ -21,6 +21,18 @@ def register_cli(app):
             capture_output=True,
         )
 
+    @app.cli.command("prune-sync-history")
+    @click.option("--apply", is_flag=True, help="Удалить версии и записи журнала старше 30 дней.")
+    def prune_sync_history_command(apply):
+        from app.services.sync_rollback import expired_sync_history, prune_sync_history
+
+        if apply:
+            removed = prune_sync_history()
+            db.session.commit()
+            click.echo(f"Удалено записей со снимками: {removed}")
+        else:
+            click.echo(f"Записей журнала старше 30 дней: {expired_sync_history().count()}")
+
     @app.cli.command("export-remark-library")
     @click.option("--output", type=click.Path(path_type=Path), default=None, help="Файл только с формулировками и пунктами.")
     def export_remark_library_command(output):

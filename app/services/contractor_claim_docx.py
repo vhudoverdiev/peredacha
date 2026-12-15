@@ -131,12 +131,19 @@ def _letter_paragraphs(project: Project, contractor: Contractor | None, author: 
     author_email = author.email or ""
     representative = _join_non_empty([project.developer_representative_phone, project.developer_representative], " ")
     contractor_address_lines = _address_lines(contractor_address)
-    parts = [
+    demo = current_app.config.get("DEMO_MODE")
+    letterhead = [
+        _paragraph("Учебная претензия", bold=True, align="center", size=36, spacing_after=0, line=280),
+    ] if demo else [
         _paragraph("ОБЩЕСТВО С ОГРАНИЧЕННОЙ ОТВЕТСТВЕННОСТЬЮ", bold=True, align="center", size=28, spacing_after=0, line=240),
         _paragraph("Специализированный застройщик", bold=True, align="center", size=44, spacing_after=0, line=240),
         _paragraph(f"«{developer_name}»", bold=True, align="center", size=44, spacing_after=0, line=240),
         _paragraph(f"ИНН/КПП {project.inn_kpp or '—'}, ОГРН {project.ogrn or '—'}", align="center", size=20, spacing_after=0, line=240),
         _paragraph(f"Юридический адрес: {project.legal_address or '—'}", align="center", size=20, spacing_after=0, line=240),
+    ]
+    developer_party = "Демонстрационный застройщик" if demo else f"ООО СЗ «{developer_name}»"
+    parts = [
+        *letterhead,
         _border_line(),
         _reference_blank(align="left", right=-708, size=22),
         _paragraph("Претензия", bold=True, align="center", size=22, spacing_after=0),
@@ -150,7 +157,7 @@ def _letter_paragraphs(project: Project, contractor: Contractor | None, author: 
         _paragraph(_salutation(contractor), bold=True, align="center", left=BODY_LEFT, right=BODY_RIGHT, size=22, spacing_after=120),
         _intro_paragraph(project, technical_customer, contractor_name, contract_number, contract_date),
         _deadline_paragraph(author_email),
-        _paragraph(_consequence_text(developer_name), align="both", left=BODY_LEFT, right=BODY_RIGHT, first_line=BODY_FIRST_LINE, size=24, spacing_after=0, line=BODY_LINE),
+        _paragraph(_consequence_text(developer_party), align="both", left=BODY_LEFT, right=BODY_RIGHT, first_line=BODY_FIRST_LINE, size=24, spacing_after=0, line=BODY_LINE),
         _email_notice_paragraph(contractor_email),
         _paragraph("", align="both", left=BODY_LEFT, right=BODY_RIGHT, first_line=BODY_FIRST_LINE, size=24, spacing_after=0, line=BODY_LINE),
         _paragraph("Приложение:", bold=True, align="both", left=BODY_LEFT, right=BODY_RIGHT, first_line=BODY_FIRST_LINE, size=24, spacing_after=0, line=BODY_LINE),
@@ -235,9 +242,9 @@ def _email_notice_paragraph(contractor_email: str) -> str:
     )
 
 
-def _consequence_text(developer_name: str) -> str:
+def _consequence_text(developer_party: str) -> str:
     return (
-        f"В случае неисполнения настоящего требования, ООО СЗ «{developer_name}» будет вынуждено привлечь "
+        f"В случае неисполнения настоящего требования, {developer_party} будет вынуждено привлечь "
         "специализированную организацию для устранения допущенных Вами недостатков работ с возложением затрат "
         "и ущербов на Вашу организацию, а также оставляет за собой право обратиться в суд."
     )
@@ -502,10 +509,11 @@ def _reference_blank(
 
 def _run_xml(text: str, *, size: int, bold: bool = False, underline: bool = False, color: str | None = None) -> str:
     color_xml = f'<w:color w:val="{color}"/>' if color else ""
+    underline_xml = '<w:u w:val="single"/>' if underline else ""
     run_props = (
         '<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" '
         'w:eastAsia="Times New Roman" w:cs="Times New Roman"/>'
-        f'{"<w:b/><w:bCs/>" if bold else ""}{"<w:u w:val=\"single\"/>" if underline else ""}'
+        f'{"<w:b/><w:bCs/>" if bold else ""}{underline_xml}'
         f'{color_xml}<w:sz w:val="{size}"/><w:szCs w:val="{size}"/></w:rPr>'
     )
     safe_text = escape(strip_invalid_xml_chars(text))
@@ -562,7 +570,8 @@ def _stamp_inline_paragraph(signature_image: str | None = None) -> str:
 
 def _developer_name(project: Project) -> str:
     name = str(project.developer_name or "").strip()
-    return _strip_company_prefix(name) or name or "Аквилон Северодвинск"
+    fallback = "Демонстрационный застройщик" if current_app.config.get("DEMO_MODE") else "Аквилон Северодвинск"
+    return _strip_company_prefix(name) or name or fallback
 
 
 def _director_title(project: Project) -> str:

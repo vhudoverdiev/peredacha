@@ -42,6 +42,29 @@ class SyncRollbackSnapshotTests(unittest.TestCase):
         db.drop_all()
         self.context.pop()
 
+    def test_retention_removes_expired_history_and_keeps_recent_and_running_logs(self):
+        from app.services.sync_rollback import prune_sync_history
+
+        snapshot = build_project_rollback_data(self.project.id)
+        expired, recent, running = [
+            SyncLog(project=self.project, source_type="excel", status=status,
+                    started_at=utc_now() - timedelta(days=age), rollback_data=snapshot)
+            for status, age in [("success", 31), ("success", 29), ("running", 31)]
+        ]
+        db.session.add_all([expired, recent, running])
+        db.session.commit()
+        expired_id = expired.id
+
+        ok, message = apply_sync_rollback(expired)
+        self.assertFalse(ok)
+        self.assertIn("30 дней", message)
+        self.assertEqual(prune_sync_history(), 1)
+        db.session.commit()
+
+        self.assertIsNone(db.session.get(SyncLog, expired_id))
+        self.assertEqual(recent.rollback_data, snapshot)
+        self.assertEqual(running.rollback_data, snapshot)
+
     def test_old_snapshot_keeps_retirement_and_rolls_back_other_data(self):
         import json
 

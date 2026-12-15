@@ -57,7 +57,11 @@
         if(selector === '[data-settings-tabs]') {
           for(const link of old.querySelectorAll('a[href]')) {
             const nextLink=[...replacement.querySelectorAll('a[href]')].find(item=>item.getAttribute('href')===link.getAttribute('href'));
-            if(nextLink)link.className=nextLink.className;
+            if(nextLink){
+              link.className=nextLink.className;
+              if(nextLink.hasAttribute('aria-current'))link.setAttribute('aria-current','page');
+              else link.removeAttribute('aria-current');
+            }
           }
         } else if(selector !== '.settings-page-head') old.innerHTML=replacement.innerHTML;
         for(const attr of [...old.attributes])old.removeAttribute(attr.name);for(const attr of replacement.attributes)old.setAttribute(attr.name,attr.value);

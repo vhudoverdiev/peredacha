@@ -60462,17 +60462,31 @@ body.app-body > .user-delete-overlay .confirm-modal-backdrop {
   height: auto !important;
 }
 
+/* Keep the same viewport position on every CRM screen, above the floating buttons. */
 @media (min-width: 768px) {
-  html.desktop-like-pointer body.app-body:has(.objects-floating-actions) .crm-toast-stack {
-    --objects-action-height: clamp(28px, calc(24px + 18px * var(--desktop-stage-scale, 1)), 42px);
-    --objects-toast-bottom: calc(max(1rem, env(safe-area-inset-bottom)) + var(--objects-action-height) + .625rem);
+  body.app-body > .crm-toast-stack {
+    top: auto !important;
+    left: auto !important;
     right: max(1rem, env(safe-area-inset-right)) !important;
-    bottom: var(--objects-toast-bottom) !important;
+    bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 44px + .625rem) !important;
   }
 
-  /* Server toasts live inside the zoomed desktop stage. Floating actions don't. */
-  html.desktop-like-pointer body.app-body:has(.objects-floating-actions) .objects-layout .crm-toast-stack {
-    bottom: calc(var(--objects-toast-bottom) / var(--desktop-stage-scale, 1)) !important;
+  body.app-body:has(.floating-messenger-corner) > .crm-toast-stack {
+    bottom: calc(max(1.25rem, env(safe-area-inset-bottom)) + 88px + .625rem) !important;
+  }
+}
+
+@media (max-width: 767.98px) {
+  html:is(.mobile-viewport, .adaptive-mobile-viewport, .touch-app-device) body.app-body > .crm-toast-stack {
+    display: grid !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+    top: calc(var(--crm-mobile-shell-bar-height, 64px) + .88rem) !important;
+    right: max(.78rem, env(safe-area-inset-right)) !important;
+    left: max(.78rem, env(safe-area-inset-left)) !important;
+    bottom: auto !important;
+    width: auto !important;
+    max-width: none !important;
   }
 }
 
@@ -60645,4 +60659,37 @@ body.app-body > .user-delete-overlay .confirm-modal-backdrop {
   .developer-stat-summary-grid.developer-stat-summary-two {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.crm-action-dialog {
+  box-sizing: border-box;
+  width: min(100% - 2rem, 460px);
+  padding: 1.5rem;
+  border: 1px solid #dfe5da;
+  border-radius: 1rem;
+  background: #fff;
+  color: #17212c;
+  box-shadow: 0 16px 56px #14211538;
+}
+
+.crm-action-dialog::backdrop {
+  background: #14211566;
+}
+
+.crm-action-dialog h2 {
+  font-size: 1.25rem;
+  margin: 0 0 .65rem;
+}
+
+.crm-action-dialog p {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  margin: 0 0 1.25rem;
+}
+
+.crm-action-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: .5rem;
 }

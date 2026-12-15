@@ -2338,67 +2338,41 @@ document.addEventListener('DOMContentLoaded', () => {
 
 
   const showCrmConfirm = (options = {}) => new Promise(resolve => {
-    const settings = typeof options === 'string' ? { message: options } : options;
-    const title = settings.title || 'Подтвердите действие';
-    const message = settings.message || 'Подтвердите действие';
-    const okText = settings.okText || 'Подтвердить';
-    const cancelText = settings.cancelText || 'Отмена';
-    const danger = settings.danger !== false;
-
-    let modal = document.querySelector('.js-crm-assignment-confirm-modal');
-    if (!modal) {
-      modal = document.createElement('div');
-      modal.className = 'crm-confirm-overlay assignment-confirm-overlay js-crm-assignment-confirm-modal d-none';
-      modal.innerHTML = `
-        <div class="crm-confirm-card assignment-confirm-card" role="dialog" aria-modal="true" aria-labelledby="assignment-confirm-title" aria-describedby="assignment-confirm-text">
-          <div class="confirm-modal-icon"><i class="bi bi-person-dash"></i></div>
-          <h2 id="assignment-confirm-title" class="js-assignment-confirm-title">Подтвердите действие</h2>
-          <p id="assignment-confirm-text" class="js-assignment-confirm-text">Подтвердите действие</p>
-          <div class="modal-actions">
-            <button class="btn btn-danger js-assignment-confirm-ok" type="button">Подтвердить</button>
-            <button class="btn btn-outline-secondary js-assignment-confirm-cancel" type="button">Отмена</button>
-          </div>
-        </div>`;
-      document.body.appendChild(modal);
+    const settings = typeof options === 'string' ? {message: options} : options;
+    const modal = document.createElement('dialog');
+    modal.className = 'crm-action-dialog';
+    modal.setAttribute('aria-labelledby', 'crm-action-confirm-title');
+    modal.setAttribute('aria-describedby', 'crm-action-confirm-text');
+    modal.innerHTML = `
+      <form method="dialog">
+        <h2 id="crm-action-confirm-title"></h2>
+        <p id="crm-action-confirm-text"></p>
+        <div class="crm-action-dialog-actions">
+          <button class="btn btn-outline-secondary" value="cancel" autofocus></button>
+          <button class="btn" value="confirm"></button>
+        </div>
+      </form>`;
+    if (document.querySelector('.crm-action-dialog[open]')) {
+      resolve(false);
+      return;
     }
-
-    const titleEl = modal.querySelector('.js-assignment-confirm-title');
-    const textEl = modal.querySelector('.js-assignment-confirm-text');
-    const cancel = modal.querySelector('.js-assignment-confirm-cancel');
-    const ok = modal.querySelector('.js-assignment-confirm-ok');
-    if (titleEl) titleEl.textContent = title;
-    if (textEl) textEl.textContent = message;
-    if (cancel) cancel.textContent = cancelText;
-    if (ok) {
-      ok.textContent = okText;
-      ok.className = `btn ${danger ? 'btn-danger' : 'btn-primary'} js-assignment-confirm-ok`;
-    }
-
-    let settled = false;
-    const close = result => {
-      if (settled) return;
-      settled = true;
-      modal.classList.add('d-none');
-      modal.removeEventListener('click', onBackdropClick);
-      document.removeEventListener('keydown', onKeydown);
-      resolve(result);
-    };
-    const onBackdropClick = event => {
-      if (event.target === modal) close(false);
-    };
-    const onKeydown = event => {
-      if (event.key === 'Escape') close(false);
-    };
-
-    if (cancel) cancel.onclick = () => close(false);
-    if (ok) ok.onclick = () => close(true);
-    modal.addEventListener('click', onBackdropClick);
-    document.addEventListener('keydown', onKeydown);
-    modal.classList.remove('d-none');
-    window.setTimeout(() => cancel?.focus(), 0);
+    modal.querySelector('h2').textContent = settings.title || 'Подтвердите действие';
+    modal.querySelector('p').textContent = settings.message || 'Подтвердите действие';
+    modal.querySelector('[value="cancel"]').textContent = settings.cancelText || 'Отмена';
+    const confirm = modal.querySelector('[value="confirm"]');
+    confirm.textContent = settings.okText || 'Подтвердить';
+    confirm.classList.add(settings.danger === false ? 'btn-primary' : 'btn-danger');
+    modal.addEventListener('submit', event => {
+      event.preventDefault();
+      modal.close(event.submitter?.value || 'cancel');
+    });
+    modal.addEventListener('close', () => {
+      modal.remove();
+      resolve(modal.returnValue === 'confirm');
+    }, {once: true});
+    document.body.append(modal);
+    modal.showModal();
   });
-  // Assignment actions are initialized in a separate DOM-ready block below.
-  // Expose the shared dialog explicitly instead of relying on block scope.
   window.crmShowConfirm = showCrmConfirm;
 
   document.querySelectorAll('[data-search-highlight]').forEach(container => {
@@ -6884,60 +6858,18 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  const ensureConfirmModal = () => {
-    let modal = document.querySelector('.js-crm-confirm-modal');
-    if (modal) return modal;
-    modal = document.createElement('div');
-    modal.className = 'crm-confirm-overlay js-crm-confirm-modal d-none';
-    modal.innerHTML = `
-      <div class="crm-confirm-card" role="dialog" aria-modal="true">
-        <div class="confirm-modal-icon"><i class="bi bi-exclamation-triangle"></i></div>
-        <h2>Подтвердите действие</h2>
-        <p class="js-crm-confirm-text">Удалить запись?</p>
-        <div class="modal-actions">
-          <button class="btn btn-danger js-crm-confirm-ok" type="button">Удалить</button>
-          <button class="btn btn-outline-secondary js-crm-confirm-cancel" type="button">Отмена</button>
-        </div>
-      </div>`;
-    document.body.appendChild(modal);
-    return modal;
+  const showCrmActionConfirm = message => {
+    const text = normalizeConfirmText(message);
+    const deleting = /^удал/i.test(text);
+    return window.crmShowConfirm({
+      title: deleting ? 'Подтверждение удаления' : 'Подтвердите действие',
+      message: text,
+      okText: deleting ? 'Удалить' : 'Подтвердить',
+    });
   };
-
-  const showCrmActionConfirm = confirmText => new Promise(resolve => {
-    const modal = ensureConfirmModal();
-    const text = normalizeConfirmText(confirmText);
-    modal.querySelector('.js-crm-confirm-text').textContent = text || 'Подтвердите действие';
-    modal.classList.remove('d-none');
-
-    const cancel = modal.querySelector('.js-crm-confirm-cancel');
-    const ok = modal.querySelector('.js-crm-confirm-ok');
-    let settled = false;
-
-    const close = result => {
-      if (settled) return;
-      settled = true;
-      modal.classList.add('d-none');
-      modal.removeEventListener('click', onBackdropClick);
-      document.removeEventListener('keydown', onKeydown);
-      resolve(result);
-    };
-    const onBackdropClick = event => {
-      if (event.target === modal) close(false);
-    };
-    const onKeydown = event => {
-      if (event.key === 'Escape') close(false);
-    };
-
-    cancel.onclick = () => close(false);
-    ok.onclick = () => close(true);
-    modal.onclick = null;
-    modal.addEventListener('click', onBackdropClick);
-    document.addEventListener('keydown', onKeydown);
-    window.setTimeout(() => cancel?.focus(), 0);
-  });
   window.crmShowActionConfirm = showCrmActionConfirm;
 
-  document.addEventListener('submit', event => {
+  document.addEventListener('submit', async event => {
     const form = event.target;
     if (!(form instanceof HTMLFormElement)) return;
     if (form.classList.contains('assignment-remove-user-form')) return;
@@ -6948,47 +6880,37 @@ document.addEventListener('DOMContentLoaded', () => {
     const confirmText = normalizeConfirmText(submitter?.dataset?.confirmResolved || submitter?.dataset?.confirm || form.dataset.confirm);
     if (!confirmText || form.dataset.confirmed === '1') return;
     event.preventDefault();
-    const modal = ensureConfirmModal();
-    modal.querySelector('.js-crm-confirm-text').textContent = confirmText || 'Подтвердите действие';
-    modal.classList.remove('d-none');
-    const cancel = modal.querySelector('.js-crm-confirm-cancel');
-    const ok = modal.querySelector('.js-crm-confirm-ok');
-    const close = () => modal.classList.add('d-none');
-    cancel.onclick = close;
-    modal.onclick = e => { if (e.target === modal) close(); };
-    ok.onclick = () => {
-      form.dataset.confirmed = '1';
-      if (submitter?.name && submitter?.value && submitter.name !== 'delete_all' && !submitter.classList.contains('js-bulk-submit')) {
-        form.querySelectorAll(`input[type="checkbox"][name="${CSS.escape(submitter.name)}"]`).forEach(check => {
-          if (check.value !== submitter.value) check.disabled = true;
-        });
-      }
-      if (submitter) {
-        submitter.classList.add('disabled');
-        submitter.setAttribute('aria-disabled', 'true');
-        submitter.style.pointerEvents = 'none';
-        const keepCompactMaterialDelete = (
-          document.documentElement.classList.contains('desktop-like-pointer')
-          && submitter.classList.contains('material-writeoff-delete-btn')
-        );
-        if (keepCompactMaterialDelete) {
-          const currentWidth = Math.ceil(submitter.getBoundingClientRect().width);
-          if (currentWidth > 0) {
-            submitter.style.width = `${currentWidth}px`;
-            submitter.style.minWidth = `${currentWidth}px`;
-          }
-          submitter.classList.add('is-submitting');
-        } else {
-          submitter.innerHTML = '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Удаление...';
+    if (!(await showCrmActionConfirm(confirmText)) || !form.isConnected) return;
+    form.dataset.confirmed = '1';
+    if (submitter?.name && submitter?.value && submitter.name !== 'delete_all' && !submitter.classList.contains('js-bulk-submit')) {
+      form.querySelectorAll(`input[type="checkbox"][name="${CSS.escape(submitter.name)}"]`).forEach(check => {
+        if (check.value !== submitter.value) check.disabled = true;
+      });
+    }
+    if (submitter) {
+      submitter.classList.add('disabled');
+      submitter.setAttribute('aria-disabled', 'true');
+      submitter.style.pointerEvents = 'none';
+      const keepCompactMaterialDelete = (
+        document.documentElement.classList.contains('desktop-like-pointer')
+        && submitter.classList.contains('material-writeoff-delete-btn')
+      );
+      if (keepCompactMaterialDelete) {
+        const currentWidth = Math.ceil(submitter.getBoundingClientRect().width);
+        if (currentWidth > 0) {
+          submitter.style.width = `${currentWidth}px`;
+          submitter.style.minWidth = `${currentWidth}px`;
         }
-      }
-      close();
-      if (submitter) {
-        form.requestSubmit(submitter);
+        submitter.classList.add('is-submitting');
       } else {
-        form.requestSubmit();
+        submitter.innerHTML = '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Удаление...';
       }
-    };
+    }
+    if (submitter) {
+      form.requestSubmit(submitter);
+    } else {
+      form.requestSubmit();
+    }
   });
 });
 
@@ -7649,30 +7571,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // Site-wide custom validation: no ugly browser bubbles, only CRM-style messages.
 document.addEventListener('DOMContentLoaded', () => {
-  const ensureValidationToast = () => {
-    let toast = document.querySelector('.js-crm-validation-toast');
-    if (toast) return toast;
-    toast = document.createElement('div');
-    toast.className = 'crm-validation-toast js-crm-validation-toast d-none';
-    toast.innerHTML = `
-      <div class="crm-validation-toast-icon"><i class="bi bi-exclamation-circle"></i></div>
-      <div>
-        <div class="crm-validation-toast-title">Заполните обязательные поля</div>
-        <div class="crm-validation-toast-text">Проверьте выделенные поля и попробуйте ещё раз.</div>
-      </div>
-      <button class="crm-validation-toast-close" type="button" aria-label="Закрыть"><i class="bi bi-x-lg"></i></button>`;
-    document.body.appendChild(toast);
-    toast.querySelector('.crm-validation-toast-close')?.addEventListener('click', () => toast.classList.add('d-none'));
-    return toast;
-  };
-
-  const showValidationToast = (message) => {
-    const toast = ensureValidationToast();
-    const text = toast.querySelector('.crm-validation-toast-text');
-    if (text) text.textContent = message || 'Проверьте выделенные поля и попробуйте ещё раз.';
-    toast.classList.remove('d-none');
-    window.clearTimeout(toast._hideTimer);
-    toast._hideTimer = window.setTimeout(() => toast.classList.add('d-none'), 4200);
+  const showValidationToast = message => {
+    window.showCrmNotice?.(message || 'Проверьте выделенные поля и попробуйте ещё раз.', 'warning');
   };
 
   document.querySelectorAll('form').forEach(form => {
@@ -8305,31 +8205,6 @@ document.addEventListener('DOMContentLoaded', () => {
   const setBadgeNumber = (element, label, value) => {
     if (element) element.textContent = `${label} ${Math.max(0, value)}`;
   };
-  const showInlineNotice = message => {
-    let stack = document.querySelector('.crm-toast-stack');
-    if (!stack) {
-      stack = document.createElement('div');
-      stack.className = 'flash-stack crm-toast-stack';
-      stack.setAttribute('aria-live', 'polite');
-      stack.setAttribute('aria-atomic', 'true');
-      document.body.appendChild(stack);
-    }
-    const toast = document.createElement('div');
-    toast.className = 'alert alert-danger alert-dismissible fade show crm-toast crm-toast-danger';
-    toast.setAttribute('role', 'alert');
-    toast.innerHTML = `
-      <div class="crm-toast-icon"><i class="bi bi-x-circle"></i></div>
-      <div class="crm-toast-body">
-        <div class="crm-toast-title">Ошибка</div>
-        <div class="crm-toast-text">${message}</div>
-      </div>
-      <button type="button" class="crm-toast-close" aria-label="Закрыть"><i class="bi bi-x-lg"></i></button>
-    `;
-    stack.appendChild(toast);
-    const close = () => toast.remove();
-    toast.querySelector('.crm-toast-close')?.addEventListener('click', close);
-    window.setTimeout(close, 4200);
-  };
   const updateCounters = (card, wasDone, isDone) => {
     if (wasDone === isDone) return;
     const doneDelta = isDone ? 1 : -1;
@@ -8408,7 +8283,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (previousTitle) button.setAttribute('title', previousTitle); else button.removeAttribute('title');
         if (previousAria) button.setAttribute('aria-label', previousAria); else button.removeAttribute('aria-label');
       }
-      showInlineNotice('Не удалось изменить статус. Попробуйте ещё раз.');
+      window.showCrmNotice?.('Не удалось изменить статус. Попробуйте ещё раз.', 'danger');
     }
   });
 });

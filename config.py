@@ -64,6 +64,8 @@ class Config:
     COMPRESS_BR_LEVEL = 8
     COMPRESS_MIN_SIZE = 500
 
+    DEMO_ORIGIN = os.getenv("PEREDACHA_DEMO_ORIGIN", "")
+
     SYNC_ON_STARTUP = _bool_env("SYNC_ON_STARTUP", False)
     SYNC_INTERVAL_MINUTES = int(os.getenv("SYNC_INTERVAL_MINUTES", "30"))
 

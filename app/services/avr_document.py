@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from io import BytesIO
 from pathlib import Path
 import re
 import zipfile
 from xml.etree import ElementTree as ET
+
+from PIL import Image
 
 
 WORD_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -76,7 +79,10 @@ def safe_avr_filename(project_name: str, apartment_number: str, premise_type: st
     return f"{stem or 'avr'}.docx"
 
 
-def build_avr_docx(output_path: Path, values: dict[str, str], template_path: Path | None = None) -> None:
+def build_avr_docx(
+    output_path: Path, values: dict[str, str], template_path: Path | None = None,
+    *, replace_logo: bool = False, logo_path: Path | None = None,
+) -> None:
     source = template_path or AVR_TEMPLATE_PATH
     if not source.exists():
         raise FileNotFoundError(f"Шаблон АВР не найден: {source}")
@@ -87,6 +93,17 @@ def build_avr_docx(output_path: Path, values: dict[str, str], template_path: Pat
             data = src.read(item.filename)
             if item.filename == "word/document.xml":
                 data = _fill_document_xml(data, values)
+            elif replace_logo and item.filename == "word/media/image1.png":
+                with Image.open(BytesIO(data)) as original:
+                    canvas = Image.new("RGBA", original.size)
+                if logo_path is not None and logo_path.is_file():
+                    with Image.open(logo_path) as source_logo:
+                        logo = source_logo.convert("RGBA")
+                    logo.thumbnail(canvas.size, Image.Resampling.LANCZOS)
+                    canvas.paste(logo, (canvas.width - logo.width, (canvas.height - logo.height) // 2))
+                encoded = BytesIO()
+                canvas.save(encoded, format="PNG")
+                data = encoded.getvalue()
             dst.writestr(item, data)
 
 

@@ -22,6 +22,9 @@ def choices():
     return [(key,definitions().get(key,{}).get('name',label)) for key,label in USER_ROLE_CHOICES]+[(key,value['name']) for key,value in definitions().items() if key.startswith('custom_')]
 
 def refresh_custom_roles():
+    from flask import current_app
+    if current_app.config.get("DEMO_MODE"):
+        return
     from app.permissions import OFFICE_MANAGER_ROLES
     from app.models import ROLE_LABELS
     for key,value in definitions().items():
@@ -112,6 +115,9 @@ def effective(role):
     if configured:
         actions = [key for key in configured.get('actions', default_actions)
                    if key not in {'dashboard_history_own', 'dashboard_history_all'}]
+        if ("premise_export" in actions and "premise_remarks_bulk_export" not in actions
+                and not configured.get("premise_remarks_export_permissions_saved")):
+            actions.append("premise_remarks_bulk_export")
         legacy_comments = {
             'premise_comments': ('premise_comment_office', 'premise_comment_office_manager'),
             'premise_inspection': ('premise_comment_engineer',),
@@ -152,6 +158,7 @@ ACTIONS += [
  ('glass_delete','glass','Удалять замеры',{'main.glass_measurements_delete'}),
  ('remark_export','remarks','Скачивать таблицы и PDF замечаний',{'main.remarks_excel_selection','main.export_tasks','main.export_category_tasks','main.export_category_tasks_pdf','main.export_source_with_strikes'}),
  ('premise_export','apartments','Скачивать таблицы помещений',{'main.apartments_export','main.apartment_remarks_export','main.apartment_source_export'}),
+ ('premise_remarks_bulk_export','apartments','Скачивать замечания по выбранным помещениям',{'main.apartments_remarks_export'}),
  ('contractor_export','contractors','Скачивать документы подрядчиков',{'main.contractors_export','main.contractors_excel_selection'}),
  ('assignment_export','assignments','Скачивать выданные задачи',{'main.assignment_issued_employee_export'}),
  ('records_export','records','Скачивать расписание осмотров',{'main.records_download'}),

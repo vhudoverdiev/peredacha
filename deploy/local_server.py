@@ -116,7 +116,12 @@ def main():
     ensure_database(url)
     os.environ.update(environment)
     from app import create_app
-    app = create_app()
+    from config import Config
+
+    class LocalConfig(Config):
+        DEMO_ORIGIN = ""
+
+    app = create_app(LocalConfig)
     if args.check:
         client = app.test_client()
         for route, mimetype in (('/login', 'text/html'), ('/static/style.css', 'text/css'),
@@ -126,6 +131,18 @@ def main():
                 raise RuntimeError(f'Не прошла проверка {route}: HTTP {response.status_code}')
         print('Локальная MariaDB, страница входа и все три файла стилей: OK.')
         return
+    from threading import Thread
+    from werkzeug.serving import make_server
+    from app.demo_workspace import install_demo_workspace
+
+    demo_port = int(os.environ.get("PEREDACHA_LOCAL_DEMO_PORT", str(5081 if port == 5080 else 0)))
+    if demo_port == port:
+        raise ValueError("Для демо нужен отдельный локальный порт.")
+    demo_server = make_server("127.0.0.1", demo_port, app, threaded=True)
+    app.config["DEMO_ORIGIN"] = f"http://127.0.0.1:{demo_server.server_port}"
+    install_demo_workspace(app)
+    Thread(target=demo_server.serve_forever, daemon=True).start()
+    print(f"Демо: {app.config['DEMO_ORIGIN']}", flush=True)
     print(f'Передача: http://127.0.0.1:{port}\nБаза: {url.database} (только локальная). Остановка: Ctrl+C.', flush=True)
     app.run(host='127.0.0.1', port=port, debug=False, use_reloader=False)
 

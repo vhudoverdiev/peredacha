@@ -29,7 +29,7 @@ from app.services.task_service import (
     normalize_number_cell,
     parse_date,
 )
-from app.services.sync_rollback import build_project_rollback_data
+from app.services.sync_rollback import build_project_rollback_data, prune_sync_history
 from app.services.uid_service import normalize_text
 
 
@@ -359,6 +359,7 @@ def inspect_transfer_workbook(path: Path) -> dict[str, Any]:
 def sync_transfer_statistics(path: Path, project_name: str) -> dict[str, int]:
     project = get_or_create_project(project_name)
     sync_log = SyncLog(source_type="transfer_excel", source_name=str(path), started_at=utc_now(), status="running", project_id=project.id)
+    prune_sync_history()
     sync_log.rollback_data = build_project_rollback_data(project.id)
     db.session.add(sync_log)
     db.session.commit()

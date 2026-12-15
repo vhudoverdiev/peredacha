@@ -1,5 +1,9 @@
 importScripts('/static/worker-offline-store.js?v=1');
 const STATIC_CACHE = 'peredacha-static-v374-developer-navigation';
+const LOGO_CACHE = 'peredacha-published-logos-v1';
+const LOGO_PATH = /^\/crm-design-assets\/[a-f0-9]{64}\.webp$/;
+const OFFLINE_LOADING_LOGO = '/static/brand-logo.png';
+const OFFLINE_TAB_ICON = '/static/favicon.ico?v=v610-akvilon-original';
 const STATIC_ASSETS = [
   '/static/site.webmanifest',
   '/static/brand-logo.png',
@@ -40,6 +44,7 @@ const MOBILE_OFFLINE_HTML = `<!doctype html>
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#f9fbf5">
   <title>Передача — нет интернета</title>
+  <link rel="icon" href="${OFFLINE_TAB_ICON}">
   <style>
     :root { color-scheme: light; background: #f9fbf5; }
     * { box-sizing: border-box; }
@@ -127,7 +132,7 @@ const MOBILE_OFFLINE_HTML = `<!doctype html>
         <span class="mobile-standalone-boot-screen__ring mobile-standalone-boot-screen__ring--outer"></span>
         <span class="mobile-standalone-boot-screen__ring mobile-standalone-boot-screen__ring--inner"></span>
         <span class="mobile-standalone-boot-screen__glow"></span>
-        <div class="mobile-standalone-boot-screen__mark"><img src="/static/brand-logo.png" alt=""></div>
+        <div class="mobile-standalone-boot-screen__mark"><img src="${OFFLINE_LOADING_LOGO}" alt=""></div>
       </div>
     </section>
     <section class="offline-panel offline-card" aria-live="polite">
@@ -256,6 +261,10 @@ self.addEventListener('fetch', event => {
     event.respondWith(result); return;
   }
   if (request.method !== 'GET') return;
+  if (LOGO_PATH.test(url.pathname)) {
+    event.respondWith(publishedLogo(request));
+    return;
+  }
 
   // File generation must bypass HTML navigation fallbacks.
   if (/\/(?:export|download)(?:\/|$)/.test(url.pathname)) return;
@@ -278,7 +287,7 @@ self.addEventListener('fetch', event => {
 
           return saved;
         }
-        return new Response(launchHtml, {status:200,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
+        return new Response(await withOfflineLogos(launchHtml), {status:200,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
       })());
       return;
     }
@@ -324,7 +333,7 @@ async function navigationNetworkFirst(request) {
       .replace('Передача — нет интернета', 'Передача — сервер недоступен')
       .replace('<h2>Нет интернета</h2>', '<h2>Сервер временно недоступен</h2>')
       .replace('Подключитесь к интернету и загрузите задачи для работы без сети.', 'Подключитесь к интернету и загрузите задачи для работы без сети. Сервер пока недоступен.');
-    return new Response(html, {
+    return new Response(await withOfflineLogos(html), {
       status: 503,
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
@@ -333,6 +342,58 @@ async function navigationNetworkFirst(request) {
       },
     });
   }
+}
+
+async function publishedLogo(request) {
+  const cache = await caches.open(LOGO_CACHE);
+  try {
+    const response = await fetchWithTimeout(request, STATIC_NETWORK_TIMEOUT_MS);
+    if (response.ok && response.headers.get('X-CRM-Published-Logo') === '1') {
+      await cache.put(request, response.clone());
+    }
+    if (response.status < 500) return response;
+    return await cache.match(request) || response;
+  } catch (error) {
+    const saved = await cache.match(request);
+    if (saved) return saved;
+    throw error;
+  }
+}
+
+async function saveOfflineLogos(logos) {
+  const cache = await caches.open(LOGO_CACHE);
+  const loading = logos.loading || logos.default || logos.header;
+  const tab = logos.tab || logos.header || logos.default;
+  await Promise.allSettled(Object.entries(logos).flatMap(([slot, path]) => {
+    if (typeof path !== 'string' || !LOGO_PATH.test(path)) return [];
+    const icon = slot === 'tab' || path === tab;
+    const tasks = [publishedLogo(new Request(new URL(path, self.location.origin), {credentials: 'omit'}))];
+    if (icon) tasks.push(publishedLogo(new Request(new URL(path + '?format=favicon&v=2', self.location.origin), {credentials: 'omit'})));
+    return tasks;
+  }));
+  const metadata = JSON.stringify({loading, tab: tab ? tab + '?format=favicon&v=2' : undefined});
+  await cache.put('/crm-offline-logo-settings', new Response(metadata));
+}
+
+async function withOfflineLogos(html) {
+  try {
+    const cache = await caches.open(LOGO_CACHE);
+    const settings = await cache.match('/crm-offline-logo-settings');
+    if (!settings) return html;
+    const {loading, tab} = await settings.json();
+    for (const [path, fallback] of [[loading, OFFLINE_LOADING_LOGO], [tab, OFFLINE_TAB_ICON]]) {
+      if (!path) continue;
+      const response = await cache.match(path);
+      if (!response) continue;
+      const mime = response.headers.get('Content-Type');
+      if (mime !== 'image/png' && mime !== 'image/webp') continue;
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      let binary = '';
+      for (const byte of bytes) binary += String.fromCharCode(byte);
+      html = html.replace(fallback, 'data:' + mime + ';base64,' + btoa(binary));
+    }
+  } catch (error) {}
+  return html;
 }
 
 async function staticNetworkFirst(request) {
@@ -379,6 +440,9 @@ async function workerSnapshotResponse() {
   } catch (_) { return null; }
 }
 self.addEventListener('message',event=>{
+  if (event.data?.type === 'crm-offline-logos' && event.data.logos && typeof event.data.logos === 'object') {
+    event.waitUntil(saveOfflineLogos(event.data.logos));
+  }
   if(event.data?.type==='worker-explicit-logout')event.waitUntil(clearWorkerSnapshots());
 });
 

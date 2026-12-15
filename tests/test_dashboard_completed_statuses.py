@@ -20,7 +20,7 @@ from app.models import (
     WorkCategory,
     WorkPoint,
 )
-from app.services.task_service import category_stats, dashboard_stats
+from app.services.task_service import category_stats, dashboard_stats, object_card_stats
 from app.services.task_service import APP_DEADLINE_NO_REMARKS
 from app.routes import _apartment_inspection_status
 
@@ -251,6 +251,19 @@ class DashboardCompletedStatusesTests(unittest.TestCase):
         self.assertNotIn("Что скоро станет доступно?", html)
         self.assertNotIn("dashboardRoadmapModal", html)
         self.assertNotIn("dashboard-roadmap-mini-card", html)
+
+    def test_object_card_and_handover_ring_agree_on_sold_apartments(self):
+        db.session.add_all([
+            Apartment(project=self.project, apartment_number="2", is_app_mode=True),
+            Apartment(project=self.project, apartment_number="3", is_app_mode=True, is_unsold=True),
+        ])
+        db.session.commit()
+
+        card = object_card_stats([self.project.id])[self.project.id]
+        ring = dashboard_stats(self.project.id)["acceptance_by_type"]["apartment"]
+        self.assertEqual(ring, {"accepted": 1, "not_accepted": 1})
+        self.assertEqual((card["transferred"], card["not_transferred"]), (1, 1))
+        self.assertEqual(card["apartments"], 3)
 
     def test_accepted_apartment_count_excludes_other_premises(self):
         self.apartment.is_app_mode=True

@@ -445,9 +445,12 @@ def _style_remark_export_title(ws, column_count: int) -> None:
         ws.auto_filter.ref = f"A2:{get_column_letter(ws.max_column)}{ws.max_row}"
 
 
-def export_remark_tasks_excel(tasks: Iterable[Task], filename_prefix: str, title: str = "Замечания") -> Path:
+def export_remark_tasks_excel(
+    tasks: Iterable[Task], filename_prefix: str, title: str = "Замечания", *,
+    empty_apartments: Iterable[Apartment] = (), unique_file: bool = False,
+) -> Path:
     tasks = list(tasks)
-    path = build_export_path(filename_prefix)
+    path = build_export_path(filename_prefix, cache_key=uuid4().hex if unique_file else None)
 
     wb = Workbook()
     ws_open = wb.active
@@ -477,6 +480,13 @@ def export_remark_tasks_excel(tasks: Iterable[Task], filename_prefix: str, title
                 row.append(strip_invalid_xml_chars(_combined_completed_by(group_tasks)))
             ws.append(row)
             _apply_remark_strike_style(ws.cell(row=ws.max_row, column=3), remark_text)
+
+    for apartment in empty_apartments:
+        ws_open.append([
+            strip_invalid_xml_chars(_excel_premise_label(apartment) or "—"),
+            strip_invalid_xml_chars(_excel_finish_label(apartment)),
+            "Замечаний нет",
+        ])
 
     for ws, headers, widths in (
         (ws_open, open_headers, [24, 24, 120]),

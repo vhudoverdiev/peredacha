@@ -91,7 +91,7 @@ document.querySelectorAll('[data-call-note-form]').forEach(form => form.addEvent
 document.querySelectorAll('[data-call-note-list]').forEach(list => list.addEventListener('click', async event => {
   const button = event.target.closest('[data-call-note-delete]');
   if (!button || !list.contains(button)) return;
-  if (!window.confirm('Удалить комментарий?')) return;
+  if (!(await window.crmShowActionConfirm?.('Удалить комментарий?'))) return;
   button.disabled = true;
   try {
     const data = new FormData(); data.append('csrf_token', document.querySelector('[data-call-note-form] input[name="csrf_token"]').value);

@@ -5,14 +5,19 @@ import re
 import shutil
 from tempfile import NamedTemporaryFile
 
-EDITOR_TAGS = """  <link rel="stylesheet" href="landing-editor.css?v=1">
+LEGACY_EDITOR_TAGS = """  <link rel="stylesheet" href="landing-editor.css?v=1">
   <script src="landing-content.js?v=1" defer></script>
 """
+EDITOR_TAGS = LEGACY_EDITOR_TAGS.replace("?v=1", "?v=7")
 
 
 def connect_editor(markup):
     if EDITOR_TAGS in markup:
         return markup
+    for version in (1, 2, 3, 4, 5, 6):
+        old_tags = LEGACY_EDITOR_TAGS.replace("?v=1", f"?v={version}")
+        if old_tags in markup:
+            return markup.replace(old_tags, EDITOR_TAGS, 1)
     if "landing-content.js" in markup or "landing-editor.css" in markup:
         raise ValueError("В HTML уже есть другая версия подключения редактора.")
     updated, count = re.subn(r"</head>", lambda match: EDITOR_TAGS + match[0], markup, count=1, flags=re.IGNORECASE)

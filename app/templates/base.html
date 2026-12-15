@@ -73,8 +73,11 @@
     })();
   </script>
   <title>{% block title %}Передача{% endblock %}</title>
-  <link rel="icon" href="{{ url_for('static', filename='favicon.ico') }}?v=v610-akvilon-original" sizes="any">
-  <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='favicon-32x32.png') }}?v=v610-akvilon-original">
+  {% set crm_tab_logo = crm_design_logos.get('tab') or crm_design_logos.get('header') or crm_design_logos.get('default') %}
+  <link rel="icon" data-crm-tab-logo
+        data-default-logo="{{ url_for('static', filename='favicon.ico') }}?v=v610-akvilon-original"
+        href="{{ crm_tab_logo ~ '?format=favicon&v=2' if crm_tab_logo else url_for('static', filename='favicon.ico') ~ '?v=v610-akvilon-original' }}"
+        type="{{ 'image/png' if crm_tab_logo else 'image/x-icon' }}" sizes="{{ '64x64' if crm_tab_logo else 'any' }}">
   <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='apple-touch-icon.png') }}?v=v327-mobile-shell-unify">
   <link rel="apple-touch-icon-precomposed" sizes="180x180" href="{{ url_for('static', filename='apple-touch-icon.png') }}?v=v327-mobile-shell-unify">
   <link rel="apple-touch-startup-image" href="{{ url_for('static', filename='apple-splash-1320x2868.png') }}?v=v608-iphone-16-pro-max-launch" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3)">
@@ -89,7 +92,7 @@
   <meta name="theme-color" content="{% if current_user.is_authenticated %}#111820{% else %}#f9fbf5{% endif %}">
   <meta name="msapplication-TileColor" content="{% if current_user.is_authenticated %}#111820{% else %}#f9fbf5{% endif %}">
   <meta name="msapplication-tap-highlight" content="no">
-  <link rel="preload" href="{{ url_for('static', filename='brand-logo.png') }}" as="image" fetchpriority="high">
+  <link rel="preload" href="{{ crm_design_logos.get('loading') or crm_design_logos.get('default') or url_for('static', filename='brand-logo.png') }}" as="image" fetchpriority="high">
   <link rel="preload" href="{{ url_for('static', filename='vendor/bootstrap/fonts/bootstrap-icons.woff2') }}?dd67030699838ea613ee6dbda90effa6" as="font" type="font/woff2" crossorigin>
   <script>
     window.__CRM_OFFLINE_MESSAGE__ = 'Не удается обновить. Показана сохраненная версия.';
@@ -148,7 +151,7 @@
       const hasTabletTouchProfile = isIpadOsLike
         || /iPad|Tablet|PlayBook|Silk|Kindle|KFAPWI|SM-T|Lenovo Tab/i.test(userAgent)
         || (/Android/i.test(userAgent) && !/Mobile/i.test(userAgent) && maxTouchPoints > 0);
-      const isPhoneTouchDevice = coarseTouchPointer && isRealPhoneDevice;
+      const isPhoneTouchDevice = {{ (crm_design_phone_preview or false)|tojson }} || (coarseTouchPointer && isRealPhoneDevice);
       const isTabletTouchDevice = coarseTouchPointer && !isRealPhoneDevice && hasTabletTouchProfile;
       const isTouchAppDevice = isPhoneTouchDevice || isTabletTouchDevice;
       const getTouchViewportProfile = () => {
@@ -988,10 +991,18 @@
         }
       } catch (error) {}
 
-      if ('serviceWorker' in navigator && window.isSecureContext) {
+      if (!{{ (config.DEMO_MODE or false)|tojson }} && 'serviceWorker' in navigator && window.isSecureContext) {
         navigator.serviceWorker
-          .register('/service-worker.js?v=v374-developer-navigation', { scope: '/', updateViaCache: 'none' })
-          .then(registration => registration.update().catch(() => {}))
+          .register('/service-worker.js?v=v375-offline-logos', { scope: '/', updateViaCache: 'none' })
+          .then(async registration => {
+            const logos = {{ crm_design_logos|tojson }};
+            const ready = await navigator.serviceWorker.ready;
+            ready.active?.postMessage({type: 'crm-offline-logos', logos});
+            navigator.serviceWorker.addEventListener('controllerchange', () => {
+              navigator.serviceWorker.controller?.postMessage({type: 'crm-offline-logos', logos});
+            });
+            await registration.update().catch(() => {});
+          })
           .catch(() => {});
       }
 
@@ -1031,7 +1042,7 @@
   </script>
   <link href="{{ url_for('static', filename='vendor/bootstrap/bootstrap.min.css') }}?v=5.3.3" rel="stylesheet">
   <link href="{{ url_for('static', filename='vendor/bootstrap/bootstrap-icons.min.css') }}?v=1.11.3" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=v816-user-delete-overlay">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=v820-settings-tab">
   <link rel="stylesheet" href="{{ url_for('static', filename='mobile-only.css') }}?v=v102-mobile-chrome">
   <link rel="stylesheet" href="{{ url_for('static', filename='desktop-only.css') }}?v=v80-issued-priority-controls">
   <script>
@@ -1051,12 +1062,18 @@
   {% endif %}
   {% if current_user.is_authenticated %}<link rel="stylesheet" href="{{ url_for('static',filename='developer-news.css') }}?v=22">{% endif %}
 {% if current_user.is_authenticated %}<link rel="stylesheet" href="{{ url_for('static', filename='ai-assistant.css') }}?v=5">{% endif %}
+{% if current_user.is_authenticated %}
+<link rel="stylesheet" href="{{ url_for('static', filename='crm-design.css', v=8) }}">
+{% if config.DEMO_MODE %}<link rel="stylesheet" href="{{ url_for('static', filename='demo-tour.css', v=3) }}">
+<script defer src="{{ url_for('static', filename='demo-tour.js', v=4) }}"></script>{% endif %}
+{% endif %}
 {% block extra_head %}{% endblock %}
 </head>
-<body class="{% if current_user.is_authenticated %}app-body{% else %}auth-body{% endif %}{% if current_user.is_authenticated and (current_user.role in ['executor', 'painter', 'handyman', 'glazier'] or (current_user.role not in ['executor', 'painter', 'handyman', 'glazier'] and ((current_project and request.endpoint not in ['main.object_new', 'main.object_edit', 'main.object_delete', 'main.object_delete_confirm', 'main.site_settings']) or request.endpoint in ['main.account', 'main.objects']))) %} has-mobile-project-topbar{% endif %}" data-navigation-user="{{ current_user.id if current_user.is_authenticated else 0 }}" data-navigation-project="{{ current_project.id if current_project else 0 }}" data-tab-visit-url="{{ url_for('main.analytics_tab_open') }}">
+<body class="{% if current_user.is_authenticated %}app-body{% else %}auth-body{% endif %}{% if current_user.is_authenticated and (current_user.role in ['executor', 'painter', 'handyman', 'glazier'] or (current_user.role not in ['executor', 'painter', 'handyman', 'glazier'] and ((current_project and request.endpoint not in ['main.object_new', 'main.object_edit', 'main.object_delete', 'main.object_delete_confirm', 'main.site_settings']) or request.endpoint in ['main.account', 'main.objects']))) %} has-mobile-project-topbar{% endif %}"{% if current_user.is_authenticated %} data-crm-design='{{ crm_design|default({})|tojson }}'{% if crm_design_preview %} data-crm-design-preview{% endif %}{% endif %} data-navigation-user="{{ current_user.id if current_user.is_authenticated else 0 }}" data-navigation-project="{{ current_project.id if current_project else 0 }}" data-tab-visit-url="{{ url_for('main.analytics_tab_open') }}">
+{% if current_user.is_authenticated %}<script src="{{ url_for('static', filename='crm-design.js', v=12) }}"></script>{% endif %}
 <script src="{{ url_for('static', filename='navigation-state.js') }}?v=4"></script>
 {% if current_user.is_authenticated %}<script src="{{ url_for('static', filename='project-context.js') }}?v=4"></script>{% endif %}
-<script src="{{ url_for('static', filename='page-navigation.js') }}?v=11"></script>
+<script src="{{ url_for('static', filename='page-navigation.js') }}?v=12"></script>
 <div class="crm-offline-banner js-crm-offline-banner" hidden>Не удается обновить. Показана сохраненная версия.</div>
 <div class="mobile-standalone-boot-screen" aria-hidden="true">
   <div class="mobile-standalone-boot-screen__orbit" aria-hidden="true">
@@ -1064,7 +1081,7 @@
     <span class="mobile-standalone-boot-screen__ring mobile-standalone-boot-screen__ring--inner"></span>
     <span class="mobile-standalone-boot-screen__glow"></span>
     <div class="mobile-standalone-boot-screen__mark">
-      <img src="{{ url_for('static', filename='brand-logo.png') }}" width="82" height="82" style="display:block;width:82px;height:82px;max-width:82px;max-height:82px;object-fit:cover" decoding="sync" alt="">
+      <img data-crm-logo="loading" data-default-logo="{{ url_for('static', filename='brand-logo.png') }}" src="{{ crm_design_logos.get('loading') or crm_design_logos.get('default') or url_for('static', filename='brand-logo.png') }}" width="82" height="82" style="display:block;width:82px;height:82px;max-width:82px;max-height:82px;object-fit:cover" decoding="sync" alt="">
     </div>
   </div>
 </div>
@@ -1084,7 +1101,7 @@
       <span></span>
       <span></span>
       <span></span>
-      <div class="mobile-loading-mark"><img class="mobile-loading-logo" src="{{ url_for('static', filename='brand-logo.png') }}" width="96" height="96" decoding="async" fetchpriority="high" alt=""></div>
+      <div class="mobile-loading-mark"><img class="mobile-loading-logo" data-crm-logo="loading" data-default-logo="{{ url_for('static', filename='brand-logo.png') }}" src="{{ crm_design_logos.get('loading') or crm_design_logos.get('default') or url_for('static', filename='brand-logo.png') }}" width="96" height="96" decoding="async" fetchpriority="high" alt=""></div>
     </div>
   </div>
 </section>
@@ -1096,7 +1113,7 @@
       <span></span>
       <span></span>
       <span></span>
-      <div class="mobile-loading-mark"><img class="mobile-loading-logo" src="{{ url_for('static', filename='brand-logo.png') }}" width="96" height="96" decoding="async" fetchpriority="high" alt=""></div>
+      <div class="mobile-loading-mark"><img class="mobile-loading-logo" data-crm-logo="loading" data-default-logo="{{ url_for('static', filename='brand-logo.png') }}" src="{{ crm_design_logos.get('loading') or crm_design_logos.get('default') or url_for('static', filename='brand-logo.png') }}" width="96" height="96" decoding="async" fetchpriority="high" alt=""></div>
     </div>
   </div>
 </section>
@@ -1108,7 +1125,7 @@
       <span></span>
       <span></span>
       <span></span>
-      <div class="mobile-loading-mark"><img class="mobile-loading-logo" src="{{ url_for('static', filename='brand-logo.png') }}" width="96" height="96" decoding="async" fetchpriority="high" alt=""></div>
+      <div class="mobile-loading-mark"><img class="mobile-loading-logo" data-crm-logo="loading" data-default-logo="{{ url_for('static', filename='brand-logo.png') }}" src="{{ crm_design_logos.get('loading') or crm_design_logos.get('default') or url_for('static', filename='brand-logo.png') }}" width="96" height="96" decoding="async" fetchpriority="high" alt=""></div>
     </div>
   </div>
 </section>
@@ -1120,7 +1137,7 @@
       <span></span>
       <span></span>
       <span></span>
-      <div class="mobile-loading-mark"><img class="mobile-loading-logo" src="{{ url_for('static', filename='brand-logo.png') }}" width="96" height="96" decoding="async" fetchpriority="high" alt=""></div>
+      <div class="mobile-loading-mark"><img class="mobile-loading-logo" data-crm-logo="loading" data-default-logo="{{ url_for('static', filename='brand-logo.png') }}" src="{{ crm_design_logos.get('loading') or crm_design_logos.get('default') or url_for('static', filename='brand-logo.png') }}" width="96" height="96" decoding="async" fetchpriority="high" alt=""></div>
     </div>
   </div>
 </section>
@@ -1134,6 +1151,29 @@
 </template>
 {% endif %}
 {% set page_content %}
+{% if config.DEMO_MODE and current_user.is_authenticated %}
+<div class="demo-toolbar d-flex flex-wrap align-items-center gap-3 mb-3">
+<form class="d-flex flex-wrap align-items-center gap-2" method="post" action="{{ url_for('demo_roles') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label class="fw-semibold" for="demo-workspace-role">Роль в демо</label>
+  <select id="demo-workspace-role" class="form-select form-select-sm w-auto" name="role" data-native-select
+          required onchange="if (this.value) this.form.requestSubmit()">
+    {% if current_user.role not in demo_role_options %}
+    <option value="" selected disabled>Выберите роль</option>
+    {% endif %}
+    {% for role, label in demo_role_options.items() %}
+    <option value="{{ role }}"{% if current_user.role == role %} selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <noscript><button class="btn btn-outline-secondary btn-sm" type="submit">Применить</button></noscript>
+</form>
+<form method="post" action="{{ url_for('demo_tour_start') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button class="btn btn-success remarks-page-primary-btn" type="submit"><i class="bi bi-compass me-2" aria-hidden="true"></i>Мини-обучение</button>
+</form>
+</div>
+{% include "_demo_tour.html" %}
+{% endif %}
 {% if current_user.is_authenticated and session.get('developer_personal_alert') %}
 <aside class="dev-news-login-notice" aria-label="Личное сообщение">
   <i class="bi bi-envelope-paper" aria-hidden="true"></i>
@@ -1152,7 +1192,7 @@
 {%- endmacro %}
 
 {% macro flash_toasts(messages, extra_class='') -%}
-  {% if messages %}
+  {% if messages or not extra_class %}
     <div class="flash-stack crm-toast-stack {{ extra_class }}" aria-live="polite" aria-atomic="true">
     {% for category, message in messages %}
       {% set toast_is_duplicate_act = (message|string) == 'Точно такой же акт уже подгружен' %}
@@ -1176,7 +1216,7 @@
 {% if worker_role %}
   <div class="mobile-project-topbar mobile-shell-topbar mobile-shell-topbar-static mobile-worker-project-topbar" aria-label="Кабинет сотрудника">
     <a class="mobile-top-avatar mobile-shell-brand" href="{{ url_for(brand_home_endpoint) }}" aria-label="Передача">
-      <img class="mobile-top-avatar-logo" src="{{ url_for('static', filename='brand-logo.png') }}" width="40" height="40" alt="">
+      <img class="mobile-top-avatar-logo" data-crm-logo="header" data-default-logo="{{ url_for('static', filename='brand-logo.png') }}" src="{{ crm_design_logos.get('header') or crm_design_logos.get('default') or url_for('static', filename='brand-logo.png') }}" width="40" height="40" alt="">
     </a>
     <a class="mobile-shell-project-link mobile-shell-project-link-static mobile-worker-project-label" href="{{ url_for(brand_home_endpoint) }}">
       <span class="mobile-shell-project-name">Передача</span>
@@ -1188,7 +1228,7 @@
 {% elif current_project and layout_mode.strip() != 'objects' and request.endpoint not in ['main.account', 'main.site_settings'] %}
   <div class="mobile-project-topbar mobile-shell-topbar" aria-label="Выбранный объект">
     <a class="mobile-top-avatar mobile-shell-brand" href="{{ url_for(brand_home_endpoint) }}" aria-label="К объектам">
-      <img class="mobile-top-avatar-logo" src="{{ url_for('static', filename='brand-logo.png') }}" width="40" height="40" alt="">
+      <img class="mobile-top-avatar-logo" data-crm-logo="header" data-default-logo="{{ url_for('static', filename='brand-logo.png') }}" src="{{ crm_design_logos.get('header') or crm_design_logos.get('default') or url_for('static', filename='brand-logo.png') }}" width="40" height="40" alt="">
     </a>
     <button class="mobile-shell-project-link mobile-project-switch-toggle" type="button" aria-label="Сменить объект" aria-haspopup="listbox" aria-expanded="false" data-mobile-project-toggle>
       <span class="mobile-shell-project-name">Объект: {{ current_project.name }}</span>
@@ -1219,7 +1259,7 @@
   {% elif not worker_role and request.endpoint in ['main.account', 'main.objects'] %}
   <div class="mobile-project-topbar mobile-shell-topbar mobile-shell-topbar-static" aria-label="Мобильная шапка">
     <a class="mobile-top-avatar mobile-shell-brand" href="{{ url_for(brand_home_endpoint) }}" aria-label="К объектам">
-      <img class="mobile-top-avatar-logo" src="{{ url_for('static', filename='brand-logo.png') }}" width="40" height="40" alt="">
+      <img class="mobile-top-avatar-logo" data-crm-logo="header" data-default-logo="{{ url_for('static', filename='brand-logo.png') }}" src="{{ crm_design_logos.get('header') or crm_design_logos.get('default') or url_for('static', filename='brand-logo.png') }}" width="40" height="40" alt="">
     </a>
     <a class="mobile-shell-project-link mobile-shell-project-link-static" href="{{ url_for('main.account') if request.endpoint == 'main.account' else url_for('main.objects') }}" aria-current="page">
       <span class="mobile-shell-project-name">{{ title }}</span>
@@ -1230,7 +1270,7 @@
   </div>
   {% else %}
   <div class="mobile-app-topbar {% if worker_role %}mobile-app-topbar-worker{% endif %} mobile-shell-topbar" aria-label="Мобильная шапка">
-    <a class="mobile-top-avatar" href="{{ url_for(brand_home_endpoint) }}" aria-label="Главная"><img class="mobile-top-avatar-logo" src="{{ url_for('static', filename='brand-logo.png') }}" width="40" height="40" alt=""></a>
+    <a class="mobile-top-avatar" href="{{ url_for(brand_home_endpoint) }}" aria-label="Главная"><img class="mobile-top-avatar-logo" data-crm-logo="header" data-default-logo="{{ url_for('static', filename='brand-logo.png') }}" src="{{ crm_design_logos.get('header') or crm_design_logos.get('default') or url_for('static', filename='brand-logo.png') }}" width="40" height="40" alt=""></a>
     {% if not worker_role %}
     <div class="mobile-top-title">{{ title }}</div>
     <a class="mobile-shell-account {% if request.endpoint == 'main.account' %}is-active{% endif %}" href="{{ url_for('main.account') }}" aria-label="Аккаунт">
@@ -1352,7 +1392,7 @@
 <div class="objects-layout">
   <header class="objects-topbar">
     <a class="sidebar-brand-link" href="{{ url_for(brand_home_endpoint) }}">
-      <img class="brand-logo" src="{{ url_for('static', filename='brand-logo.png') }}" width="38" height="38" alt="">
+      <img class="brand-logo" data-crm-logo="header" data-default-logo="{{ url_for('static', filename='brand-logo.png') }}" src="{{ crm_design_logos.get('header') or crm_design_logos.get('default') or url_for('static', filename='brand-logo.png') }}" width="38" height="38" alt="">
       <span class="brand-text">Передача</span>
     </a>
     <div class="topbar-actions">
@@ -1383,9 +1423,6 @@
     </div>
   </header>
   <main class="objects-content">
-    {% with messages = get_flashed_messages(with_categories=true) %}
-      {{ flash_toasts(messages) }}
-    {% endwith %}
     <div class="crm-mobile-page-shell crm-page-entry-surface">{{ page_content }}</div>
   </main>
 </div>
@@ -1395,7 +1432,7 @@
 <div class="documents-standalone-layout {% if layout_mode.strip() == 'settings' %}settings-standalone-layout{% endif %}">
   <header class="objects-topbar">
     <a class="sidebar-brand-link" href="{{ url_for(brand_home_endpoint) }}">
-      <img class="brand-logo" src="{{ url_for('static', filename='brand-logo.png') }}" width="38" height="38" alt="">
+      <img class="brand-logo" data-crm-logo="header" data-default-logo="{{ url_for('static', filename='brand-logo.png') }}" src="{{ crm_design_logos.get('header') or crm_design_logos.get('default') or url_for('static', filename='brand-logo.png') }}" width="38" height="38" alt="">
       <span class="brand-text">Передача</span>
     </a>
     <div class="topbar-actions">
@@ -1422,9 +1459,6 @@
     </div>
   </header>
   <main class="documents-content">
-    {% with messages = get_flashed_messages(with_categories=true) %}
-      {{ flash_toasts(messages) }}
-    {% endwith %}
     <div class="crm-mobile-page-shell{% if layout_mode.strip() != 'settings' %} crm-page-entry-surface{% endif %}">{{ page_content }}</div>
   </main>
 </div>
@@ -1440,7 +1474,7 @@
   <aside class="app-sidebar" id="appSidebar">
     <div class="sidebar-brand">
       <a class="sidebar-brand-link" href="{{ url_for(brand_home_endpoint) }}">
-        <img class="brand-logo" src="{{ url_for('static', filename='brand-logo.png') }}" width="38" height="38" alt="">
+        <img class="brand-logo" data-crm-logo="sidebar" data-default-logo="{{ url_for('static', filename='brand-logo.png') }}" src="{{ crm_design_logos.get('sidebar') or crm_design_logos.get('default') or url_for('static', filename='brand-logo.png') }}" width="38" height="38" alt="">
         <span class="brand-text">Передача</span>
       </a>
     </div>
@@ -1514,7 +1548,7 @@
       </div>
       {% else %}
       <a class="sidebar-brand-link worker-brand-link" href="{{ url_for(brand_home_endpoint) }}">
-        <img class="brand-logo" src="{{ url_for('static', filename='brand-logo.png') }}" width="38" height="38" alt="">
+        <img class="brand-logo" data-crm-logo="header" data-default-logo="{{ url_for('static', filename='brand-logo.png') }}" src="{{ crm_design_logos.get('header') or crm_design_logos.get('default') or url_for('static', filename='brand-logo.png') }}" width="38" height="38" alt="">
         <span class="brand-text">Передача</span>
       </a>
       <nav class="worker-section-nav d-none d-md-flex" aria-label="Разделы сотрудника">
@@ -1561,9 +1595,6 @@
     </header>
 
     <main class="app-content">
-      {% with messages = get_flashed_messages(with_categories=true) %}
-        {{ flash_toasts(messages) }}
-    {% endwith %}
       <div class="crm-mobile-page-shell crm-page-entry-surface">{{ page_content }}</div>
     </main>
   </div>
@@ -1573,7 +1604,7 @@
 <main class="auth-shell">
   <div class="auth-brand">
     <div class="auth-brand-main">
-      <div class="brand-mark"><img class="brand-mark-image" src="{{ url_for('static', filename='brand-logo.png') }}" width="48" height="48" alt=""></div>
+      <div class="brand-mark"><img class="brand-mark-image" data-crm-logo="login" data-default-logo="{{ url_for('static', filename='brand-logo.png') }}" src="{{ crm_design_logos.get('login') or crm_design_logos.get('default') or url_for('static', filename='brand-logo.png') }}" width="48" height="48" alt=""></div>
       <div class="auth-brand-title">Передача</div>
     </div>
   </div>
@@ -1587,6 +1618,11 @@
 </main>
 {% endif %}
 
+{% if current_user.is_authenticated %}
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {{ flash_toasts(messages) }}
+  {% endwith %}
+{% endif %}
 {% block floating_content %}{% endblock %}
 <div class="floating-error-corner{% if current_user.is_authenticated %} crm-floating-tools{% endif %}{% if request.endpoint == 'main.objects' %} objects-floating-actions{% endif %}">
 {% if current_user.is_authenticated and not is_mobile_phone_request %}<button type="button" class="btn btn-sm crm-ai-launch" title="AI агент" data-bs-placement="left" data-bs-custom-class="objects-action-tooltip" data-ai-open aria-haspopup="dialog" aria-controls="crm-ai-dialog" aria-label="Открыть AI агента"><i class="bi bi-stars" aria-hidden="true"></i><span>AI</span></button>{% endif %}
@@ -1671,9 +1707,9 @@
   <script src="{{ url_for('static', filename='remark-suggestions.js') }}?v=5-point-numbering"></script>
   {% if not current_user.is_authenticated or current_user.role in ['painter','glazier','handyman'] %}
   <script src="{{ url_for('static', filename='worker-offline-store.js') }}?v=1"></script>
-  <script src="{{ url_for('static', filename='worker-offline.js') }}?v=5"></script>
+  <script src="{{ url_for('static', filename='worker-offline.js') }}?v=6"></script>
   {% endif %}
-  <script src="{{ url_for('static', filename='script.js') }}?v=v739-developer-navigation"></script>
+  <script src="{{ url_for('static', filename='script.js') }}?v=v741-action-dialog"></script>
 {% if current_user.is_authenticated %}<script src="{{ url_for('static', filename='ai-assistant.js') }}?v=6"></script>{% endif %}
 </body>
 </html>

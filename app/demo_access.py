@@ -65,11 +65,20 @@ def demo_settings():
             abort(400)
         db.session.commit()
         return redirect(url_for("main.demo_settings"), code=303)
+    from app.demo_workspace import demo_origin
+
     demo = _active_demo()
-    link = url_for("demo_public.show", token=_signer().dumps(demo["generation"]), _external=True) if demo else None
+    origin = demo_origin(current_app.config.get("DEMO_ORIGIN"))
+    link = None
+    if demo:
+        token = _signer().dumps(demo["generation"])
+        link = origin + url_for("demo_public.show", token=token) if origin else url_for(
+            "demo_public.show", token=token, _external=True,
+        )
     return render_template(
         "demo_settings.html", durations=DURATIONS, demo_link=link,
         expires=datetime.fromisoformat(demo["expires"]) if demo else None,
+        full_demo_available=bool(origin),
     )
 
 
@@ -84,6 +93,13 @@ def show(token):
         generation = None
     if not isinstance(generation, str) or not secrets.compare_digest(generation, demo["generation"]):
         return render_template("demo_public.html", available=False), 404, _private_headers()
+
+    from app.demo_workspace import demo_origin
+
+    origin = demo_origin(current_app.config.get("DEMO_ORIGIN"))
+    if origin and not current_app.config.get("DEMO_MODE"):
+        path = url_for("demo_public.show", token=token)
+        return redirect(origin + path, code=303), _private_headers()
 
     section = request.args.get("section", "overview")
     if section not in SECTIONS:
