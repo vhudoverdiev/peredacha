@@ -3,7 +3,8 @@
 
   const isPreview = location.pathname.startsWith('/settings/landing/preview/');
   const isLocal = ['localhost', '127.0.0.1'].includes(location.hostname);
-  const origins = isPreview ? [location.origin]
+  const isCurrentSite = ['crm-peredacha.ru', 'www.crm-peredacha.ru'].includes(location.hostname);
+  const origins = isPreview || isCurrentSite ? [location.origin]
     : isLocal ? [location.origin, 'http://127.0.0.1:5080'] : ['https://lk-crm.akvilon.tech'];
   const root = document.documentElement;
   const textTargets = {

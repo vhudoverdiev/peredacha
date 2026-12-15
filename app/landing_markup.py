@@ -8,13 +8,20 @@ from tempfile import NamedTemporaryFile
 LEGACY_EDITOR_TAGS = """  <link rel="stylesheet" href="landing-editor.css?v=1">
   <script src="landing-content.js?v=1" defer></script>
 """
-EDITOR_TAGS = LEGACY_EDITOR_TAGS.replace("?v=1", "?v=8")
+EDITOR_TAGS = LEGACY_EDITOR_TAGS.replace("?v=1", "?v=9")
 
 
 def connect_editor(markup):
+    # The published HTML is preserved during deployment, so update its login
+    # target when reconnecting the editor on the new domain.
+    markup = markup.replace(
+        'var crmUrl = "https://lk-crm.akvilon.tech/login";',
+        'var crmUrl = /^(?:www\\.)?crm-peredacha\\.ru$/.test(location.hostname)'
+        ' ? "https://lk.crm-peredacha.ru/login" : "https://lk-crm.akvilon.tech/login";',
+    )
     if EDITOR_TAGS in markup:
         return markup
-    for version in (1, 2, 3, 4, 5, 6, 7):
+    for version in (1, 2, 3, 4, 5, 6, 7, 8):
         old_tags = LEGACY_EDITOR_TAGS.replace("?v=1", f"?v={version}")
         if old_tags in markup:
             return markup.replace(old_tags, EDITOR_TAGS, 1)
