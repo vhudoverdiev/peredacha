@@ -28,6 +28,7 @@ DEMO_ROLES = {
 WORKSPACE_COOKIE = "peredacha_demo_workspace"
 PUBLIC_DEMO_GENERATION = "public"
 MAX_WORKSPACES = 30
+WORKSPACE_LIFETIME_SECONDS = 2 * 60 * 60
 TOUR_COOLDOWN_SECONDS = 24 * 60 * 60
 DEMO_ACT_PATH = Path(__file__).resolve().parent / "document_templates" / "demo_inspection_act.pdf"
 DEMO_ACT_NAME = "Учебный акт осмотра.pdf"
@@ -441,16 +442,24 @@ def install_demo_workspace(app):
         with (root / ".allocate").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             folders = [item for item in root.iterdir() if item.is_dir()]
-            oldest = time.time() - timedelta(days=31).total_seconds()
+            oldest = time.time() - WORKSPACE_LIFETIME_SECONDS
             for item in folders[:]:
-                if item.stat().st_mtime < oldest:
+                if created_at(item) < oldest:
                     shutil.rmtree(item)
                     folders.remove(item)
             if len(folders) >= MAX_WORKSPACES:
                 return None
             workspace_id = secrets.token_hex(16)
-            (root / workspace_id).mkdir(mode=0o700)
+            folder = root / workspace_id
+            folder.mkdir(mode=0o700)
+            (folder / ".created").write_text(str(time.time()), encoding="ascii")
             return workspace_id
+
+    def created_at(folder):
+        marker = folder / ".created"
+        if not marker.exists():
+            marker.write_text(str(time.time()), encoding="ascii")
+        return float(marker.read_text(encoding="ascii"))
 
     def middleware(environ, start_response):
         if environ.get("HTTP_HOST", "").lower() != host:
@@ -459,6 +468,10 @@ def install_demo_workspace(app):
         if incoming.path in {"/service-worker.js", "/service-worker-reset"}:
             return Response(status=404)(environ, start_response)
         grant = grant_data(incoming.cookies.get(WORKSPACE_COOKIE))
+        if grant and (root / grant[1]).is_dir() and time.time() - created_at(root / grant[1]) >= WORKSPACE_LIFETIME_SECONDS:
+            grant = None
+            if not incoming.path.startswith("/demo/"):
+                return redirect("/", code=303)(environ, start_response)
         if incoming.method in {"GET", "HEAD"} and incoming.path == "/":
             return redirect(f"/demo/{PUBLIC_DEMO_GENERATION}?role=engineer", code=303)(environ, start_response)
         if incoming.method == "GET" and incoming.path.startswith("/demo/"):
