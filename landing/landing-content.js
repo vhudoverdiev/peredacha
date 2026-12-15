@@ -4,7 +4,7 @@
   const isPreview = location.pathname.startsWith('/settings/landing/preview/');
   const isLocal = ['localhost', '127.0.0.1'].includes(location.hostname);
   const origins = isPreview ? [location.origin]
-    : isLocal ? ['http://127.0.0.1:5080', 'http://127.0.0.1:5000'] : ['https://lk-crm.akvilon.tech'];
+    : isLocal ? [location.origin, 'http://127.0.0.1:5080'] : ['https://lk-crm.akvilon.tech'];
   const root = document.documentElement;
   const textTargets = {
     page_title: 'title',
@@ -219,7 +219,7 @@
       const api = new URL('/landing-content.json', origin);
       try {
         const response = await fetch(api, {credentials: 'omit', signal: AbortSignal.timeout?.(3500)});
-        if (!response.ok) continue;
+        if (!response.ok || !response.headers.get('Content-Type')?.includes('application/json')) continue;
         applyContent(await response.json(), api);
         return;
       } catch {

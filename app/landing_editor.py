@@ -329,15 +329,13 @@ def content():
 
 @public_bp.get("/landing-demo")
 def landing_demo():
-    from app.demo_access import _active_demo, _private_headers, _signer
-    from app.demo_workspace import demo_origin
+    from app.demo_access import _active_demo, _private_headers, full_demo_link
 
     demo = _active_demo() if _active_version() == "custom" and _content()["destinations"] else None
-    if not demo:
+    link = full_demo_link(demo)
+    if not link:
         return render_template("demo_public.html", available=False), 404, _private_headers()
-    token = _signer().dumps(demo["generation"])
-    origin = demo_origin(current_app.config.get("DEMO_ORIGIN")) or ""
-    return redirect(origin + url_for("demo_public.show", token=token), code=303), _private_headers()
+    return redirect(link, code=303), _private_headers()
 
 
 @public_bp.get("/landing-content/assets/<filename>")

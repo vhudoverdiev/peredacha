@@ -42,6 +42,15 @@ def _signer():
     return URLSafeSerializer(current_app.secret_key, salt="peredacha-demo-access")
 
 
+def full_demo_link(demo):
+    from app.demo_workspace import demo_origin
+
+    origin = demo_origin(current_app.config.get("DEMO_ORIGIN"))
+    if not demo or not origin:
+        return None
+    return origin + url_for("demo_public.show", token=_signer().dumps(demo["generation"]))
+
+
 @bp.route("/settings/demo", methods=["GET", "POST"])
 @login_required
 def demo_settings():
@@ -69,12 +78,9 @@ def demo_settings():
 
     demo = _active_demo()
     origin = demo_origin(current_app.config.get("DEMO_ORIGIN"))
-    link = None
-    if demo:
-        token = _signer().dumps(demo["generation"])
-        link = origin + url_for("demo_public.show", token=token) if origin else url_for(
-            "demo_public.show", token=token, _external=True,
-        )
+    link = full_demo_link(demo)
+    if demo and not link:
+        link = url_for("demo_public.show", token=_signer().dumps(demo["generation"]), _external=True)
     return render_template(
         "demo_settings.html", durations=DURATIONS, demo_link=link,
         expires=datetime.fromisoformat(demo["expires"]) if demo else None,

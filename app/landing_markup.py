@@ -8,13 +8,13 @@ from tempfile import NamedTemporaryFile
 LEGACY_EDITOR_TAGS = """  <link rel="stylesheet" href="landing-editor.css?v=1">
   <script src="landing-content.js?v=1" defer></script>
 """
-EDITOR_TAGS = LEGACY_EDITOR_TAGS.replace("?v=1", "?v=7")
+EDITOR_TAGS = LEGACY_EDITOR_TAGS.replace("?v=1", "?v=8")
 
 
 def connect_editor(markup):
     if EDITOR_TAGS in markup:
         return markup
-    for version in (1, 2, 3, 4, 5, 6):
+    for version in (1, 2, 3, 4, 5, 6, 7):
         old_tags = LEGACY_EDITOR_TAGS.replace("?v=1", f"?v={version}")
         if old_tags in markup:
             return markup.replace(old_tags, EDITOR_TAGS, 1)

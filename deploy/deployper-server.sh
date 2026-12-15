@@ -31,7 +31,7 @@ runuser -u peredacha -- "$project/venv/bin/python" -m compileall -q "$project/ap
 systemctl restart peredacha.service
 
 for attempt in $(seq 1 30); do
-    if systemctl is-active --quiet peredacha.service && curl --noproxy '*' -fsS -o /dev/null http://127.0.0.1:8000/login; then
+    if systemctl is-active --quiet peredacha.service && curl --noproxy '*' -fs -o /dev/null http://127.0.0.1:8000/login; then
         trap - EXIT
         echo "CRM обновлена: $target"
         exit 0
