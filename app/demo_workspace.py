@@ -449,9 +449,9 @@ def install_demo_workspace(app):
         incoming = Request(environ)
         if incoming.path in {"/service-worker.js", "/service-worker-reset"}:
             return Response(status=404)(environ, start_response)
-        if incoming.method == "GET" and incoming.path == "/":
-            return redirect(f"/demo/{PUBLIC_DEMO_GENERATION}", code=303)(environ, start_response)
         grant = grant_data(incoming.cookies.get(WORKSPACE_COOKIE))
+        if incoming.method in {"GET", "HEAD"} and incoming.path == "/" and not grant:
+            return redirect(f"/demo/{PUBLIC_DEMO_GENERATION}", code=303)(environ, start_response)
         if incoming.method == "GET" and incoming.path.startswith("/demo/"):
             token = incoming.path.removeprefix("/demo/")
             if token == PUBLIC_DEMO_GENERATION:
