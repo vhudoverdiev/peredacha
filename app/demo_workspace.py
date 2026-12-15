@@ -321,6 +321,10 @@ def _open_workspace(folder, secret, secure):
         show_tour = bool(claim_tour and request.remote_addr and claim_tour(request.remote_addr))
         return enter(ROLE_MANAGER, tour=show_tour)
 
+    @app.get("/demo-session/engineer")
+    def demo_engineer():
+        return enter(ROLE_MANAGER)
+
     @app.route("/demo-session/roles", methods=["GET", "POST"])
     def demo_roles():
         if request.method == "POST":
@@ -455,8 +459,8 @@ def install_demo_workspace(app):
         if incoming.path in {"/service-worker.js", "/service-worker-reset"}:
             return Response(status=404)(environ, start_response)
         grant = grant_data(incoming.cookies.get(WORKSPACE_COOKIE))
-        if incoming.method in {"GET", "HEAD"} and incoming.path == "/" and not grant:
-            return redirect(f"/demo/{PUBLIC_DEMO_GENERATION}", code=303)(environ, start_response)
+        if incoming.method in {"GET", "HEAD"} and incoming.path == "/":
+            return redirect(f"/demo/{PUBLIC_DEMO_GENERATION}?role=engineer", code=303)(environ, start_response)
         if incoming.method == "GET" and incoming.path.startswith("/demo/"):
             token = incoming.path.removeprefix("/demo/")
             if token == PUBLIC_DEMO_GENERATION:
@@ -471,7 +475,8 @@ def install_demo_workspace(app):
                 workspace_id = grant[1] if grant else allocate_workspace()
                 if not workspace_id:
                     return Response("Все демонстрационные кабинеты заняты.", status=503)(environ, start_response)
-                response = redirect("/demo-session/start", code=303)
+                target = "/demo-session/engineer" if incoming.args.get("role") == "engineer" else "/demo-session/start"
+                response = redirect(target, code=303)
                 response.set_cookie(WORKSPACE_COOKIE, signer.dumps([generation, workspace_id]),
                                     httponly=True, secure=secure, samesite="Lax")
                 response.headers["Referrer-Policy"] = "no-referrer"

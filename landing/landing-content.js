@@ -166,19 +166,19 @@
 
   const buttonLinks = new Map();
 
-  function applyDestinations(destinations, api) {
+  function applyDestinations(destinations, api, demoUrl) {
     for (const key of ['hero_button', 'final_button']) {
       const button = document.querySelector(textTargets[key]);
       if (!button) continue;
       if (!buttonLinks.has(key)) buttonLinks.set(key, button.getAttribute('href'));
       const demo = destinations[key] === 'demo';
       button.toggleAttribute('data-landing-demo-link', demo);
-      button.href = demo ? new URL('/landing-demo', api).href : buttonLinks.get(key);
+      button.href = demo ? (demoUrl || new URL('/landing-demo', api).href) : buttonLinks.get(key);
     }
   }
 
-  function applyContent({ text = {}, theme = 'brand', accent_overrides = {}, button_effects = {}, destinations = {}, hidden = [], images = {}, show_feature_descriptions = false }, api, live = false) {
-    applyDestinations(destinations, api);
+  function applyContent({ text = {}, theme = 'brand', accent_overrides = {}, button_effects = {}, destinations = {}, demo_url = '', hidden = [], images = {}, show_feature_descriptions = false }, api, live = false) {
+    applyDestinations(destinations, api, demo_url);
     const labels = {...text};
     for (const key of ['hero_button', 'final_button']) {
       if (destinations[key] === 'demo' && !Object.hasOwn(labels, key)) labels[key] = 'Перейти в демо-доступ';

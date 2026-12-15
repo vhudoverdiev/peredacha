@@ -318,7 +318,11 @@ def preview_asset(filename):
 
 @public_bp.get("/landing-content.json")
 def content():
+    from app.demo_workspace import demo_origin
+
     published = _content(None) if _active_version() == "stock" else _content()
+    origin = demo_origin(current_app.config.get("DEMO_ORIGIN"))
+    published["demo_url"] = origin + "/" if origin else ""
     published["images"] = {key: url_for("landing_public.asset", filename=name)
                            for key, name in published["images"].items()}
     response = jsonify(published)
@@ -335,7 +339,7 @@ def landing_demo():
     origin = demo_origin(current_app.config.get("DEMO_ORIGIN"))
     if not origin:
         return render_template("demo_public.html", available=False), 404, _private_headers()
-    return redirect(origin + "/demo/public", code=303), _private_headers()
+    return redirect(origin + "/", code=303), _private_headers()
 
 
 @public_bp.get("/landing-content/assets/<filename>")
