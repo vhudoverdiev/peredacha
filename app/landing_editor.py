@@ -356,3 +356,24 @@ def asset(filename):
         response = send_from_directory(_asset_dir(), filename, mimetype="image/webp", max_age=31536000)
     response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
     return response
+
+
+@public_bp.get("/landing-logo.png")
+@public_bp.get("/apple-touch-icon.png")
+def public_logo():
+    filename = _content()["images"].get("logo")
+    if not filename or not ASSET_PATTERN.fullmatch(filename):
+        return send_from_directory(LANDING_DIR / "assets", "brand-logo.png", mimetype="image/png")
+    path = _asset_dir() / filename
+    try:
+        with Image.open(path) as source:
+            logo = source.convert("RGBA")
+            logo.thumbnail((384, 384), Image.Resampling.LANCZOS)
+            output = BytesIO()
+            logo.save(output, format="PNG")
+            output.seek(0)
+    except OSError:
+        abort(404)
+    response = send_file(output, mimetype="image/png")
+    response.headers["Cache-Control"] = "public, max-age=300, must-revalidate"
+    return response
