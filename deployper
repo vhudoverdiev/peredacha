@@ -24,8 +24,8 @@ commit=$(git rev-parse HEAD)
 git push origin main
 
 ssh_key="$HOME/.ssh/serverper_ed25519"
-server=root@79.137.162.27
-port=59077
+server=root@195.208.125.4
+port=22
 scp -q -i "$ssh_key" -o BatchMode=yes -P "$port" deploy/deployper-server.sh "$server:/usr/local/sbin/deployper-server"
 ssh -i "$ssh_key" -o BatchMode=yes -p "$port" "$server" "chmod 700 /usr/local/sbin/deployper-server && /usr/local/sbin/deployper-server '$commit'"
 
