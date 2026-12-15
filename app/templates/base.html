@@ -1412,12 +1412,12 @@
           {% endif %}
           <li><a class="dropdown-item" href="{{ url_for('main.account') }}"><i class="bi bi-person-circle me-2"></i>Аккаунт</a></li>
           <li><hr class="dropdown-divider"></li>
-          <li>
+          {% if not config.DEMO_MODE %}<li>
             <form class="px-3 py-1 js-auth-safe-submit" method="post" action="{{ url_for('auth.logout') }}" data-loading-text="Выходим...">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <button class="btn btn-outline-secondary w-100 js-auth-submit-button" type="submit">Выйти</button>
             </form>
-          </li>
+          </li>{% endif %}
         </ul>
       </div>
     </div>
@@ -1448,12 +1448,12 @@
           {% endif %}
           <li><a class="dropdown-item" href="{{ url_for('main.account') }}"><i class="bi bi-person-circle me-2"></i>Аккаунт</a></li>
           <li><hr class="dropdown-divider"></li>
-          <li>
+          {% if not config.DEMO_MODE %}<li>
             <form class="px-3 py-1 js-auth-safe-submit" method="post" action="{{ url_for('auth.logout') }}" data-loading-text="Выходим...">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <button class="btn btn-outline-secondary w-100 js-auth-submit-button" type="submit">Выйти</button>
             </form>
-          </li>
+          </li>{% endif %}
         </ul>
       </div>
     </div>
@@ -1583,12 +1583,12 @@
             {% endif %}
             <li><a class="dropdown-item" href="{{ url_for('main.account') }}"><i class="bi bi-person-circle me-2"></i>Аккаунт</a></li>
             <li><hr class="dropdown-divider"></li>
-            <li>
+            {% if not config.DEMO_MODE %}<li>
               <form class="px-3 py-1 js-auth-safe-submit" method="post" action="{{ url_for('auth.logout') }}" data-loading-text="Выходим...">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button class="btn btn-outline-secondary w-100 js-auth-submit-button" type="submit">Выйти</button>
               </form>
-            </li>
+            </li>{% endif %}
           </ul>
         </div>
       </div>

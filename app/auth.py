@@ -1,7 +1,7 @@
 from urllib.parse import urlparse
 from datetime import timedelta
 
-from flask import Blueprint, flash, jsonify, redirect, render_template, request, session, url_for
+from flask import Blueprint, current_app, flash, jsonify, redirect, render_template, request, session, url_for
 from flask_login import current_user, login_required, login_user
 from flask_wtf.csrf import generate_csrf
 
@@ -306,6 +306,8 @@ def registration_request():
 @bp.route("/logout", methods=["POST"])
 @login_required
 def logout():
+    if current_app.config.get("DEMO_MODE"):
+        return redirect(url_for("main.objects"), code=303)
     clear_auth_session()
     if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
         return jsonify(ok=True)
