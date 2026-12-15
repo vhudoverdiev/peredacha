@@ -8,7 +8,7 @@ from tempfile import NamedTemporaryFile
 LEGACY_EDITOR_TAGS = """  <link rel="stylesheet" href="landing-editor.css?v=1">
   <script src="landing-content.js?v=1" defer></script>
 """
-EDITOR_TAGS = LEGACY_EDITOR_TAGS.replace("?v=1", "?v=9")
+EDITOR_TAGS = LEGACY_EDITOR_TAGS.replace("?v=1", "?v=10")
 
 
 def connect_editor(markup):
@@ -21,10 +21,12 @@ def connect_editor(markup):
     )
     if EDITOR_TAGS in markup:
         return markup
-    for version in (1, 2, 3, 4, 5, 6, 7, 8):
-        old_tags = LEGACY_EDITOR_TAGS.replace("?v=1", f"?v={version}")
-        if old_tags in markup:
-            return markup.replace(old_tags, EDITOR_TAGS, 1)
+    old_tags = re.compile(
+        r'  <link rel="stylesheet" href="landing-editor\.css\?v=\d+">\s*'
+        r'<script src="landing-content\.js\?v=\d+" defer></script>\s*'
+    )
+    if len(old_tags.findall(markup)) == 1:
+        return old_tags.sub(EDITOR_TAGS, markup, count=1)
     if "landing-content.js" in markup or "landing-editor.css" in markup:
         raise ValueError("В HTML уже есть другая версия подключения редактора.")
     updated, count = re.subn(r"</head>", lambda match: EDITOR_TAGS + match[0], markup, count=1, flags=re.IGNORECASE)
