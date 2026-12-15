@@ -1153,7 +1153,7 @@
 {% set page_content %}
 {% if config.DEMO_MODE and current_user.is_authenticated %}
 <div class="demo-toolbar d-flex flex-wrap align-items-center gap-3 mb-3">
-<form class="d-flex flex-wrap align-items-center gap-2" method="post" action="{{ url_for('demo_roles') }}">
+<form class="d-flex flex-wrap align-items-center gap-2" method="post" action="{{ url_for('demo_roles') }}" data-refresh-csrf>
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <label class="fw-semibold" for="demo-workspace-role">Роль в демо</label>
   <select id="demo-workspace-role" class="form-select form-select-sm w-auto" name="role" data-native-select
@@ -1167,7 +1167,7 @@
   </select>
   <noscript><button class="btn btn-outline-secondary btn-sm" type="submit">Применить</button></noscript>
 </form>
-<form method="post" action="{{ url_for('demo_tour_start') }}">
+<form method="post" action="{{ url_for('demo_tour_start') }}" data-refresh-csrf>
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <button class="btn btn-success remarks-page-primary-btn" type="submit"><i class="bi bi-compass me-2" aria-hidden="true"></i>Мини-обучение</button>
 </form>

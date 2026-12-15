@@ -312,6 +312,11 @@ def _open_workspace(folder, secret, secure):
 
     @app.get("/demo-session/start")
     def demo_start():
+        from flask_login import current_user
+
+        if current_user.is_authenticated and current_user.role in DEMO_ROLES:
+            endpoint = "main.my_tasks" if current_user.role in WORKER_ROLES else "main.objects"
+            return redirect(url_for(endpoint), code=303)
         claim_tour = app.config.get("DEMO_CLAIM_TOUR")
         show_tour = bool(claim_tour and request.remote_addr and claim_tour(request.remote_addr))
         return enter(ROLE_MANAGER, tour=show_tour)
@@ -463,7 +468,7 @@ def install_demo_workspace(app):
                 except BadSignature:
                     generation = None
             if active(generation):
-                workspace_id = grant[1] if grant and grant[0] == generation else allocate_workspace()
+                workspace_id = grant[1] if grant else allocate_workspace()
                 if not workspace_id:
                     return Response("Все демонстрационные кабинеты заняты.", status=503)(environ, start_response)
                 response = redirect("/demo-session/start", code=303)
