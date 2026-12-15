@@ -26,6 +26,7 @@ DEMO_ROLES = {
     if role not in {ROLE_ADMIN, ROLE_EXECUTOR, ROLE_OFFICE_MANAGER, ROLE_VIEWER}
 }
 WORKSPACE_COOKIE = "peredacha_demo_workspace"
+PUBLIC_DEMO_GENERATION = "public"
 MAX_WORKSPACES = 30
 TOUR_COOLDOWN_SECONDS = 24 * 60 * 60
 DEMO_ACT_PATH = Path(__file__).resolve().parent / "document_templates" / "demo_inspection_act.pdf"
@@ -375,6 +376,8 @@ def install_demo_workspace(app):
     def active(generation):
         if not isinstance(generation, str):
             return False
+        if generation == PUBLIC_DEMO_GENERATION:
+            return True
         with app.app_context():
             demo = _active_demo()
             return bool(demo and secrets.compare_digest(generation, demo["generation"]))
@@ -446,14 +449,19 @@ def install_demo_workspace(app):
         incoming = Request(environ)
         if incoming.path in {"/service-worker.js", "/service-worker-reset"}:
             return Response(status=404)(environ, start_response)
+        if incoming.method == "GET" and incoming.path == "/":
+            return redirect(f"/demo/{PUBLIC_DEMO_GENERATION}", code=303)(environ, start_response)
         grant = grant_data(incoming.cookies.get(WORKSPACE_COOKIE))
         if incoming.method == "GET" and incoming.path.startswith("/demo/"):
             token = incoming.path.removeprefix("/demo/")
-            try:
-                with app.app_context():
-                    generation = _signer().loads(token) if len(token) <= 160 else None
-            except BadSignature:
-                generation = None
+            if token == PUBLIC_DEMO_GENERATION:
+                generation = PUBLIC_DEMO_GENERATION
+            else:
+                try:
+                    with app.app_context():
+                        generation = _signer().loads(token) if len(token) <= 160 else None
+                except BadSignature:
+                    generation = None
             if active(generation):
                 workspace_id = grant[1] if grant and grant[0] == generation else allocate_workspace()
                 if not workspace_id:
