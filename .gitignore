@@ -103,3 +103,6 @@ tests/e2e_visual/diff/
 .coverage.*
 htmlcov/
 *.egg-info/
+
+# Local presentation build artifacts
+/.deck-build/
