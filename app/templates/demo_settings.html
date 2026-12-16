@@ -1,6 +1,25 @@
 {% extends "base.html" %}
 {% block layout_mode %}settings{% endblock %}
 {% block title %}Демо-доступ{% endblock %}
+{% block extra_head %}
+<style>
+  .settings-page-shell .btn.demo-revoke-button {
+    background: #fdf1f0 !important;
+    border-color: #efcfcb !important;
+    color: #842e2a !important;
+  }
+
+  .settings-page-shell .btn.demo-revoke-button:hover {
+    background: #f9e1de !important;
+    border-color: #dba7a1 !important;
+  }
+
+  .settings-page-shell .btn.demo-revoke-button:focus-visible {
+    outline: 2px solid #842e2a;
+    outline-offset: 3px;
+  }
+</style>
+{% endblock %}
 {% block content %}
 <div class="settings-page-shell">
   <div class="page-head settings-page-head"><h1 class="page-title">Настройки</h1></div>
@@ -20,7 +39,10 @@
         <a class="btn btn-outline-secondary" href="{{ demo_link }}" target="_blank" rel="noopener noreferrer">Открыть демо</a>
         <form method="post" action="{{ url_for('main.demo_settings') }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button type="submit" class="btn btn-outline-danger" name="action" value="revoke">Отключить ссылку</button>
+          <button type="submit" class="btn demo-revoke-button d-inline-flex align-items-center gap-2" name="action" value="revoke">
+            <i class="bi bi-link-45deg" aria-hidden="true"></i>
+            Отключить ссылку
+          </button>
         </form>
       </div>
       {% endif %}
