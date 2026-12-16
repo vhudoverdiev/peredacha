@@ -5,7 +5,7 @@
   <div class="worker-day-head">
     <div>
       <p class="worker-person-name">{{ current_user.full_name or current_user.username }}</p>
-      <h1>{{ 'Мои задачи' if offline_all else 'Задачи на сегодня' }}</h1>
+      <h1>{{ 'Мои задачи' if offline_all or config.DEMO_MODE else 'Задачи на сегодня' }}</h1>
       <p>{{ format_ru_weekday(today) }} · {{ format_ru_date(today) }}</p>
     </div>
     <div class="worker-day-counts" aria-label="Статистика задач">
@@ -14,7 +14,7 @@
     </div>
   </div>
 
-  <div class="worker-task-list worker-task-list-minimal" data-worker-task-list data-next-day="{{ next_day.isoformat() }}">
+  <div class="worker-task-list worker-task-list-minimal" data-worker-task-list{% if not config.DEMO_MODE %} data-next-day="{{ next_day.isoformat() }}"{% endif %}>
     {% for group in task_groups %}
     <section class="worker-project-group" data-worker-project-group data-project-id="{{ group.project.id }}">
       <h2 class="worker-project-heading"><i class="bi bi-buildings" aria-hidden="true"></i><span>{{ group.project.name }}</span></h2>
@@ -30,12 +30,12 @@
       </div>
       <div class="worker-task-status-zone">
         <span class="worker-status-pill badge bg-{{ 'secondary' if task.status == 'in_progress' else task.status_class() }}" data-worker-status-pill>{{ task.status_label() }}</span>
-        <form method="post" action="{{ url_for('main.my_task_status', task_id=task.id) }}" class="worker-task-status-actions" data-worker-status-form>
+        {% if not config.DEMO_MODE %}<form method="post" action="{{ url_for('main.my_task_status', task_id=task.id) }}" class="worker-task-status-actions" data-worker-status-form>
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button class="btn btn-sm worker-done-action{{ ' is-active' if task.status == STATUS_DONE else '' }}" type="submit" name="status" value="{{ 'not_started' if task.status == STATUS_DONE else 'done' }}" data-worker-done-toggle aria-pressed="{{ 'true' if task.status == STATUS_DONE else 'false' }}">{{ 'Не выполнено' if task.status == STATUS_DONE else 'Выполнено' }}</button>
           <button class="btn btn-sm worker-progress-action{{ ' is-active' if task.status == 'in_progress' else '' }}" type="submit" name="status" value="in_progress" aria-pressed="{{ 'true' if task.status == 'in_progress' else 'false' }}">В работе</button>
           <button class="btn btn-sm btn-outline-secondary worker-comment-action" type="button" data-worker-comment-toggle aria-expanded="false" aria-controls="workerComposer{{ task.id }}"><i class="bi bi-chat-left-text" aria-hidden="true"></i> Комментарий</button>
-        </form>
+        </form>{% endif %}
         <div class="worker-action-error" role="alert" data-worker-status-error hidden></div>
       </div>
       <div class="worker-task-comments worker-own-comments" data-worker-own-comments {% if not own_comments.get(task.id) %}hidden{% endif %}>
@@ -44,7 +44,7 @@
           {% set comment_context = worker_comment_context.get(comment.id, {}) %}
           <span class="assignment-comment-kind">{{ 'Прошлый комментарий' if comment_context.previous else ('Комментарий для работника' if comment_context.instruction else 'Ваш комментарий') }}</span>
           <small>{{ comment.user.full_name or comment.user.username }} · {{ comment.created_at|ru_datetime }}</small>
-          {% if comment.user_id == current_user.id %}
+          {% if comment.user_id == current_user.id and not config.DEMO_MODE %}
           <form method="post" action="{{ url_for('main.my_task_comment_delete', task_id=task.id, comment_id=comment.id) }}" class="worker-comment-delete-form" data-confirm="Удалить этот комментарий?">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button class="btn btn-sm btn-outline-danger worker-comment-delete-button" type="submit" title="Удалить комментарий" aria-label="Удалить комментарий"><i class="bi bi-trash" aria-hidden="true"></i></button>
@@ -54,7 +54,7 @@
         </div>
         {% endfor %}
       </div>
-      {% if current_user.role in ['painter', 'glazier', 'handyman'] %}
+      {% if not config.DEMO_MODE and current_user.role in ['painter', 'glazier', 'handyman'] %}
       <details class="worker-measurement-panel">
         <summary><i class="bi bi-rulers" aria-hidden="true"></i><span>Замер{% if task.glass_measurement and task.glass_measurement.comment %} · сохранён{% endif %}</span></summary>
         <form method="post" action="{{ url_for('main.my_task_measurement', task_id=task.id) }}">
@@ -71,7 +71,7 @@
         {% endif %}
       </details>
       {% endif %}
-      <div class="worker-task-discussion" id="workerComposer{{ task.id }}" hidden>
+      {% if not config.DEMO_MODE %}<div class="worker-task-discussion" id="workerComposer{{ task.id }}" hidden>
         <form method="post" action="{{ url_for('main.my_task_comment', task_id=task.id) }}" data-worker-comment-form class="worker-task-comment-form">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <label for="workerComment{{ task.id }}">Комментарий к задаче</label>
@@ -79,7 +79,7 @@
           <div class="worker-comment-form-actions"><button class="btn btn-primary btn-sm" type="submit">Отправить</button><button class="btn btn-outline-secondary btn-sm" type="button" data-worker-comment-close>Закрыть</button></div>
           <div class="worker-action-error" role="alert" data-worker-comment-error hidden></div>
         </form>
-      </div>
+      </div>{% endif %}
     </article>
     {% endfor %}
     </section>

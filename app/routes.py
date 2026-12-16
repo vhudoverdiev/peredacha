@@ -4866,7 +4866,8 @@ def assignments():
         if request.method == "POST" and _wants_json_response():
             return jsonify(ok=False, message="Сначала выберите объект."), 409
         return redirect(url_for("main.objects"))
-    repair_completed_source_marker_statuses(project_id=project.id)
+    if not current_app.config.get("DEMO_MODE"):
+        repair_completed_source_marker_statuses(project_id=project.id)
     users = _executor_users(project.id)
     wants_json = _wants_json_response()
     view_mode = (request.args.get("view") or "issue").strip()
@@ -5672,6 +5673,8 @@ def assignments_report_worker_pdf(user_id: int):
 
 def _rollover_worker_tasks(project):
     today_value = to_moscow_datetime(utc_now()).date()
+    if current_app.config.get("DEMO_MODE"):
+        return today_value
     if project is not None:
         changed = Task.query.filter(
             Task.project_id == project.id, Task.responsible_id.isnot(None),
@@ -5836,19 +5839,21 @@ def my_inspections():
 def my_tasks(full_offline=False):
     if current_user.role == ROLE_ADMIN or current_user.role in OFFICE_MANAGER_ROLES:
         return redirect(url_for("main.dashboard"))
+    demo_mode = current_app.config.get("DEMO_MODE")
     projects = Project.query
     if not current_user.can_access_all_projects:
         projects = projects.filter(Project.id.in_(current_user.project_access_ids))
     accessible_projects = projects.order_by(Project.name.asc(), Project.id.asc()).all()
     today_value = to_moscow_datetime(utc_now()).date()
-    for project in accessible_projects:
-        _rollover_worker_tasks(project)
+    if not demo_mode:
+        for project in accessible_projects:
+            _rollover_worker_tasks(project)
     midnight = to_moscow_datetime(utc_now()).replace(hour=0, minute=0, second=0, microsecond=0)
     utc_midnight = midnight.astimezone(timezone.utc).replace(tzinfo=None)
     query = Task.query.options(selectinload(Task.project), selectinload(Task.apartment), selectinload(Task.work_point), selectinload(Task.glass_measurement), selectinload(Task.comments).selectinload(TaskComment.user)).filter(Task.responsible_id == current_user.id)
     query = query.filter(Task.project_id.in_([project.id for project in accessible_projects]))
     query = query.filter(Task.is_archived.is_(False), Task.is_missing_in_latest_sync.is_(False))
-    if not full_offline:
+    if not full_offline and not demo_mode:
         query = query.filter(
             or_(
                 Task.planned_date == today_value,
@@ -5884,6 +5889,8 @@ def my_tasks(full_offline=False):
 def worker_offline_snapshot():
     from flask_wtf.csrf import generate_csrf
     from app.services.worker_offline import ROLES, serialize, error
+    if current_app.config.get("DEMO_MODE"):
+        abort(404)
     if not current_user.is_authenticated:
         return error('auth_required', 'Войдите в тот же аккаунт.', 401)
     if current_user.role not in ROLES:
@@ -9323,7 +9330,8 @@ def _task_list_response(contractor_page: bool = False):
     project = selected_project()
     if project is None:
         return redirect(url_for("main.objects"))
-    repair_completed_source_marker_statuses(project_id=project.id)
+    if not current_app.config.get("DEMO_MODE"):
+        repair_completed_source_marker_statuses(project_id=project.id)
     ensure_default_categories()
     category_id = request.args.get("category_id", type=int)
     categories = WorkCategory.query.filter_by(is_active=True).order_by(WorkCategory.sort_order.asc()).all()

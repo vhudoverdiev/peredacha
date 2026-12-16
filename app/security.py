@@ -204,6 +204,8 @@ def security_event(kind: str, message: str, user_id: int | None = None, severity
 
 
 def should_record_site_visit() -> bool:
+    if current_app.config.get("DEMO_MODE"):
+        return False
     endpoint = request.endpoint or ""
     path = request.path or ""
     if request.method == "OPTIONS":

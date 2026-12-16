@@ -1157,7 +1157,7 @@
 {% set page_content %}
 {% if config.DEMO_MODE and current_user.is_authenticated %}
 <div class="demo-toolbar d-flex flex-wrap align-items-center gap-3 mb-3">
-<form class="d-flex flex-wrap align-items-center gap-2" method="post" action="{{ url_for('demo_roles') }}" data-refresh-csrf>
+<form class="d-flex flex-wrap align-items-center gap-2" method="post" action="{{ url_for('demo_roles') }}" data-refresh-csrf data-navigation-private>
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <label class="fw-semibold" for="demo-workspace-role">Роль в демо</label>
   <select id="demo-workspace-role" class="form-select form-select-sm w-auto" name="role" data-native-select
@@ -1709,7 +1709,7 @@
   <script src="{{ url_for('static', filename='time-entry.js') }}?v=3"></script>
   <script src="{{ url_for('static', filename='form-csrf.js') }}?v=1"></script>
   <script src="{{ url_for('static', filename='remark-suggestions.js') }}?v=5-point-numbering"></script>
-  {% if not current_user.is_authenticated or current_user.role in ['painter','glazier','handyman'] %}
+  {% if not config.DEMO_MODE and (not current_user.is_authenticated or current_user.role in ['painter','glazier','handyman']) %}
   <script src="{{ url_for('static', filename='worker-offline-store.js') }}?v=1"></script>
   <script src="{{ url_for('static', filename='worker-offline.js') }}?v=6"></script>
   {% endif %}
