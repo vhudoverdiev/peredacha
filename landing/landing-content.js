@@ -162,19 +162,19 @@
     }
   }
 
-  function applyDestinations(destinations, api, demoUrl, loginUrl) {
+  function applyDestinations(destinations, api, loginUrl) {
     for (const key of ['hero_button', 'final_button']) {
       const button = document.querySelector(textTargets[key]);
       if (!button) continue;
       const demo = destinations[key] === 'demo';
       button.toggleAttribute('data-landing-demo-link', demo);
-      button.href = demo ? (demoUrl || new URL('/landing-demo', api).href)
+      button.href = demo ? new URL('/landing-demo', api).href
         : (loginUrl || new URL('/landing-login', api).href);
     }
   }
 
-  function applyContent({ text = {}, theme = 'brand', accent_overrides = {}, button_effects = {}, destinations = {}, demo_url = '', login_url = '', apple_icon_url = '', hidden = [], images = {}, show_feature_descriptions = false }, api, live = false) {
-    applyDestinations(destinations, api, demo_url, login_url);
+  function applyContent({ text = {}, theme = 'brand', accent_overrides = {}, button_effects = {}, destinations = {}, login_url = '', apple_icon_url = '', hidden = [], images = {}, show_feature_descriptions = false }, api, live = false) {
+    applyDestinations(destinations, api, login_url);
     if (apple_icon_url && !live) document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute('href', new URL(apple_icon_url, api).href);
     const labels = {...text};
     for (const key of ['hero_button', 'final_button']) {
@@ -314,9 +314,6 @@
     }
     for (const type of ['click', 'auxclick', 'contextmenu']) document.addEventListener(type, blockNavigation, true);
   } else {
-    document.addEventListener('click', event => {
-      if (event.target.closest('a[data-landing-demo-link]')) event.stopImmediatePropagation();
-    }, true);
     void loadContent();
     window.addEventListener('online', () => { void loadContent(); });
     window.addEventListener('pageshow', event => { if (event.persisted) void loadContent(); });
