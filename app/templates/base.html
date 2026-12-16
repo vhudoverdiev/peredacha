@@ -74,10 +74,11 @@
   </script>
   <title>{% block title %}Передача{% endblock %}</title>
   {% set crm_tab_logo = crm_design_logos.get('tab') or crm_design_logos.get('header') or crm_design_logos.get('default') %}
+  {% set crm_default_tab_icon = '/apple-touch-icon.png?v=' ~ site_branding.icon_version %}
   <link rel="icon" data-crm-tab-logo
-        data-default-logo="{{ url_for('static', filename='favicon.ico') }}?v=v610-akvilon-original"
-        href="{{ crm_tab_logo ~ '?format=favicon&v=2' if crm_tab_logo else url_for('static', filename='favicon.ico') ~ '?v=v610-akvilon-original' }}"
-        type="{{ 'image/png' if crm_tab_logo else 'image/x-icon' }}" sizes="{{ '64x64' if crm_tab_logo else 'any' }}">
+        data-default-logo="{{ crm_default_tab_icon }}"
+        href="{{ crm_tab_logo ~ '?format=favicon&v=2' if crm_tab_logo else crm_default_tab_icon }}"
+        type="image/png" sizes="{{ '64x64' if crm_tab_logo else 'any' }}">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png?v={{ site_branding.icon_version }}">
   <link rel="apple-touch-icon-precomposed" href="/apple-touch-icon.png?v={{ site_branding.icon_version }}">
   <link rel="apple-touch-startup-image" href="{{ url_for('static', filename='apple-splash-1320x2868.png') }}?v=v608-iphone-16-pro-max-launch" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3)">
