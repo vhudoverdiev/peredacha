@@ -29,7 +29,7 @@ WORKSPACE_COOKIE = "peredacha_demo_workspace"
 PUBLIC_DEMO_GENERATION = "public"
 # Demo workspaces are intentionally persistent; allow substantially more than
 # the old 500-workspace cap so public visits do not eventually return 503.
-MAX_WORKSPACES = 5000
+PUBLIC_WORKSPACE_ID = "00000000000000000000000000000000"
 WORKSPACE_COOKIE_MAX_AGE = 365 * 24 * 60 * 60
 TOUR_COOLDOWN_SECONDS = 24 * 60 * 60
 DEMO_ACT_PATH = Path(__file__).resolve().parent / "document_templates" / "demo_inspection_act.pdf"
@@ -285,6 +285,11 @@ def _open_workspace(folder, secret, secure):
     DemoConfig.UPLOAD_FOLDER = str(folder / "uploads")
     DemoConfig.EXPORT_FOLDER = str(folder / "exports")
     app = create_app(DemoConfig)
+    @app.before_request
+    def enforce_read_only_demo():
+        allowed_posts = {"demo_roles", "demo_tour_start"}
+        if request.method in {"POST", "PUT", "PATCH", "DELETE"} and request.endpoint not in allowed_posts:
+            abort(403, "Демо доступно только для просмотра. Изменение данных отключено.")
     with app.app_context():
         _seed_workspace()
         _seed_tour()
@@ -423,6 +428,7 @@ def install_demo_workspace(app):
     @lru_cache(maxsize=32)
     def workspace(workspace_id):
         folder = root / workspace_id
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         with (folder / ".initialize").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             secret_file = folder / ".secret"
@@ -443,13 +449,8 @@ def install_demo_workspace(app):
 
     def allocate_workspace():
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
-        with (root / ".allocate").open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            if sum(item.is_dir() for item in root.iterdir()) >= MAX_WORKSPACES:
-                return None
-            workspace_id = secrets.token_hex(16)
-            (root / workspace_id).mkdir(mode=0o700)
-            return workspace_id
+        (root / PUBLIC_WORKSPACE_ID).mkdir(mode=0o700, exist_ok=True)
+        return PUBLIC_WORKSPACE_ID
 
     ready = []
     ready_lock = Lock()
@@ -466,18 +467,14 @@ def install_demo_workspace(app):
 
     def prepare_workspaces():
         while True:
-            with ready_lock:
-                needed = len(ready) < 2
-            if needed:
-                try:
-                    workspace_id = allocate_workspace()
-                    if workspace_id:
-                        workspace(workspace_id)
-                        with ready_lock:
-                            ready.append(workspace_id)
-                        continue
-                except Exception:
-                    app.logger.exception("Could not prepare demo workspace")
+            try:
+                workspace_id = allocate_workspace()
+                workspace(workspace_id)
+                with ready_lock:
+                    if not ready:
+                        ready.append(workspace_id)
+            except Exception:
+                app.logger.exception("Could not prepare shared demo workspace")
             refill.wait(30)
             refill.clear()
 
@@ -493,8 +490,9 @@ def install_demo_workspace(app):
         if incoming.path in {"/service-worker.js", "/service-worker-reset"}:
             return Response(status=404)(environ, start_response)
         grant = grant_data(incoming.cookies.get(WORKSPACE_COOKIE))
-        if grant and not (root / grant[1]).is_dir():
-            grant = None
+        if grant:
+            # Migrate old per-visitor cookies to the single shared read-only demo.
+            grant = (grant[0], PUBLIC_WORKSPACE_ID)
         if incoming.method in {"GET", "HEAD"} and incoming.path == "/" and (not grant or "_project" not in incoming.args):
             return redirect(f"/demo/{PUBLIC_DEMO_GENERATION}?role=engineer", code=303)(environ, start_response)
         if incoming.method == "GET" and incoming.path.startswith("/demo/"):
@@ -508,7 +506,7 @@ def install_demo_workspace(app):
                 except BadSignature:
                     generation = None
             if active(generation):
-                workspace_id = grant[1] if grant else take_workspace()
+                workspace_id = PUBLIC_WORKSPACE_ID
                 if not workspace_id:
                     return Response("Все демонстрационные кабинеты заняты.", status=503)(environ, start_response)
                 target = "/demo-session/engineer" if incoming.args.get("role") == "engineer" else "/demo-session/start"

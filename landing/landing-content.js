@@ -214,16 +214,20 @@
   }
 
   async function loadContent() {
-    for (const origin of origins) {
-      const api = new URL('/landing-content.json', origin);
-      try {
-        const response = await fetch(api, {credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout?.(12000)});
-        if (!response.ok || !response.headers.get('Content-Type')?.includes('application/json')) continue;
-        applyContent(await response.json(), api);
-        return;
-      } catch {
-        // The bundled HTML remains usable when the CRM cannot be reached.
+    try {
+      for (const origin of origins) {
+        const api = new URL('/landing-content.json', origin);
+        try {
+          const response = await fetch(api, {credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout?.(4000)});
+          if (!response.ok || !response.headers.get('Content-Type')?.includes('application/json')) continue;
+          applyContent(await response.json(), api);
+          return;
+        } catch {
+          // The bundled HTML remains usable when the CRM cannot be reached.
+        }
       }
+    } finally {
+      root.classList.remove('landing-content-pending');
     }
   }
 
