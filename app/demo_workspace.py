@@ -468,8 +468,14 @@ def install_demo_workspace(app):
         if incoming.path in {"/service-worker.js", "/service-worker-reset"}:
             return Response(status=404)(environ, start_response)
         grant = grant_data(incoming.cookies.get(WORKSPACE_COOKIE))
-        if grant and (root / grant[1]).is_dir() and time.time() - created_at(root / grant[1]) >= WORKSPACE_LIFETIME_SECONDS:
-            grant = None
+        if grant:
+            folder = root / grant[1]
+            try:
+                expired = not folder.is_dir() or time.time() - created_at(folder) >= WORKSPACE_LIFETIME_SECONDS
+            except FileNotFoundError:
+                expired = True
+            if expired:
+                grant = None
         if incoming.method in {"GET", "HEAD"} and incoming.path == "/" and (not grant or "_project" not in incoming.args):
             return redirect(f"/demo/{PUBLIC_DEMO_GENERATION}?role=engineer", code=303)(environ, start_response)
         if incoming.method == "GET" and incoming.path.startswith("/demo/"):
