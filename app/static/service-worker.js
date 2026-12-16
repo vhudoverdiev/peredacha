@@ -1,5 +1,5 @@
 importScripts('/static/worker-offline-store.js?v=1');
-const STATIC_CACHE = 'peredacha-static-v374-developer-navigation';
+const STATIC_CACHE = 'peredacha-static-v375-mobile-toasts';
 const LOGO_CACHE = 'peredacha-published-logos-v1';
 const LOGO_PATH = /^\/crm-design-assets\/[a-f0-9]{64}\.webp$/;
 const OFFLINE_LOADING_LOGO = '/static/brand-logo.png';
@@ -18,7 +18,7 @@ const STATIC_ASSETS = [
   '/static/vendor/bootstrap/bootstrap.bundle.min.js?v=5.3.3',
   '/static/vendor/bootstrap/fonts/bootstrap-icons.woff2?dd67030699838ea613ee6dbda90effa6',
   '/static/vendor/bootstrap/fonts/bootstrap-icons.woff?dd67030699838ea613ee6dbda90effa6',
-  '/static/style.css?v=v816-user-delete-overlay',
+  '/static/style.css?v=v821-mobile-toasts',
   '/static/workflows.css?v=32-mobile-shortcuts',
   '/static/mobile-only.css?v=v102-mobile-chrome',
   '/static/desktop-only.css?v=v80-issued-priority-controls',
