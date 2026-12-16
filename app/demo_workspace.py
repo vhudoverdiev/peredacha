@@ -510,7 +510,8 @@ def install_demo_workspace(app):
                 target = "/demo-session/engineer" if incoming.args.get("role") == "engineer" else "/demo-session/start"
                 response = redirect(target, code=303)
                 response.set_cookie(WORKSPACE_COOKIE, signer.dumps([generation, workspace_id]),
-                                    max_age=WORKSPACE_COOKIE_MAX_AGE, httponly=True, secure=secure, samesite="Lax")
+                                    max_age=WORKSPACE_COOKIE_MAX_AGE, httponly=True, secure=secure,
+                                    samesite="Lax", path="/")
                 response.headers["Referrer-Policy"] = "no-referrer"
                 response.headers["Cache-Control"] = "private, no-store"
                 return response(environ, start_response)
