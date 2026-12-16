@@ -29,10 +29,13 @@ git_app reset --hard "$target"
 restorecon -RF "$project/landing"
 runuser -u peredacha -- env PIP_NO_CACHE_DIR=1 "$project/venv/bin/pip" install -q -r "$project/requirements.txt"
 runuser -u peredacha -- "$project/venv/bin/python" -m compileall -q "$project/app"
-systemctl restart peredacha.service
+main_pid=$(systemctl show -p MainPID --value peredacha.service)
+old_worker=$(pgrep -P "$main_pid" | head -1 || true)
+systemctl kill --kill-who=main --signal=HUP peredacha.service
 
 for attempt in $(seq 1 30); do
-    if systemctl is-active --quiet peredacha.service && curl --noproxy '*' -fs -o /dev/null http://127.0.0.1:8000/login; then
+    current_worker=$(pgrep -P "$main_pid" | grep -vx "$old_worker" | head -1 || true)
+    if [[ -n "$current_worker" && "$current_worker" != "$old_worker" ]] && systemctl is-active --quiet peredacha.service && curl --noproxy '*' -fs -o /dev/null http://127.0.0.1:8000/login; then
         trap - EXIT
         echo "CRM обновлена: $target"
         exit 0

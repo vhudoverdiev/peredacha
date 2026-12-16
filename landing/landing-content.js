@@ -219,7 +219,7 @@
     for (const origin of origins) {
       const api = new URL('/landing-content.json', origin);
       try {
-        const response = await fetch(api, {credentials: 'omit', signal: AbortSignal.timeout?.(3500)});
+        const response = await fetch(api, {credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout?.(12000)});
         if (!response.ok || !response.headers.get('Content-Type')?.includes('application/json')) continue;
         applyContent(await response.json(), api);
         return;
@@ -320,5 +320,7 @@
       if (event.target.closest('a[data-landing-demo-link]')) event.stopImmediatePropagation();
     }, true);
     void loadContent();
+    window.addEventListener('online', () => { void loadContent(); });
+    window.addEventListener('pageshow', event => { if (event.persisted) void loadContent(); });
   }
 })();

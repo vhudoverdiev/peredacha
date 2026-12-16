@@ -90,19 +90,22 @@ def demo_settings():
 
 @public_bp.get("/demo/<token>")
 def show(token):
+    from app.demo_workspace import demo_origin
+
+    origin = demo_origin(current_app.config.get("DEMO_ORIGIN"))
     demo = _active_demo()
     if not demo or len(token) > 160:
+        if origin:
+            return redirect(origin + "/", code=303), _private_headers()
         return render_template("demo_public.html", available=False), 404, _private_headers()
     try:
         generation = _signer().loads(token)
     except BadSignature:
         generation = None
     if not isinstance(generation, str) or not secrets.compare_digest(generation, demo["generation"]):
+        if origin:
+            return redirect(origin + "/", code=303), _private_headers()
         return render_template("demo_public.html", available=False), 404, _private_headers()
-
-    from app.demo_workspace import demo_origin
-
-    origin = demo_origin(current_app.config.get("DEMO_ORIGIN"))
     if origin and not current_app.config.get("DEMO_MODE"):
         path = url_for("demo_public.show", token=token)
         return redirect(origin + path, code=303), _private_headers()

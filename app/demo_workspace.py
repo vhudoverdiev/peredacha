@@ -470,8 +470,6 @@ def install_demo_workspace(app):
         grant = grant_data(incoming.cookies.get(WORKSPACE_COOKIE))
         if grant and (root / grant[1]).is_dir() and time.time() - created_at(root / grant[1]) >= WORKSPACE_LIFETIME_SECONDS:
             grant = None
-            if not incoming.path.startswith("/demo/"):
-                return redirect("/", code=303)(environ, start_response)
         if incoming.method in {"GET", "HEAD"} and incoming.path == "/":
             return redirect(f"/demo/{PUBLIC_DEMO_GENERATION}?role=engineer", code=303)(environ, start_response)
         if incoming.method == "GET" and incoming.path.startswith("/demo/"):
@@ -498,8 +496,8 @@ def install_demo_workspace(app):
         elif grant and (root / grant[1]).is_dir():
             environ["wsgi.url_scheme"] = "https" if secure else "http"
             return workspace(grant[1]).wsgi_app(environ, start_response)
-        return Response("Демо-ссылка недействительна или срок её действия истёк.", status=404,
-                        headers={"Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer",
-                                 "X-Robots-Tag": "noindex, nofollow"})(environ, start_response)
+        response = redirect("/", code=303)
+        response.headers["Cache-Control"] = "private, no-store"
+        return response(environ, start_response)
 
     app.wsgi_app = middleware
