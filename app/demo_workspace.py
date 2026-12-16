@@ -27,7 +27,9 @@ DEMO_ROLES = {
 }
 WORKSPACE_COOKIE = "peredacha_demo_workspace"
 PUBLIC_DEMO_GENERATION = "public"
-MAX_WORKSPACES = 500
+# Demo workspaces are intentionally persistent; allow substantially more than
+# the old 500-workspace cap so public visits do not eventually return 503.
+MAX_WORKSPACES = 5000
 WORKSPACE_COOKIE_MAX_AGE = 365 * 24 * 60 * 60
 TOUR_COOLDOWN_SECONDS = 24 * 60 * 60
 DEMO_ACT_PATH = Path(__file__).resolve().parent / "document_templates" / "demo_inspection_act.pdf"
@@ -416,7 +418,9 @@ def install_demo_workspace(app):
             app.logger.exception("Could not record demo tour cooldown")
             return False
 
-    @lru_cache(maxsize=4)
+    # Keep recently active demo apps open. Rebuilding a Flask app against each
+    # visitor's SQLite database on every role switch makes the demo feel stuck.
+    @lru_cache(maxsize=32)
     def workspace(workspace_id):
         folder = root / workspace_id
         with (folder / ".initialize").open("a") as lock:
