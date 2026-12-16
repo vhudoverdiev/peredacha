@@ -40,7 +40,13 @@ const isTabletTouchDevice = () => {
     );
 };
 const hasCoarseTouchPointer = () => window.matchMedia('(hover: none) and (pointer: coarse)').matches;
-const isPhoneTouchDevice = () => isRealPhoneDevice() && hasCoarseTouchPointer();
+const isPhoneTouchDevice = () => {
+  const realPhone = isRealPhoneDevice();
+  const demoPhone = document.documentElement.hasAttribute('data-demo-mode')
+    && getNavigatorInfo().maxTouchPoints > 0
+    && (realPhone || window.matchMedia('(max-width: 767px)').matches);
+  return demoPhone || (realPhone && hasCoarseTouchPointer());
+};
 const isTouchAppDevice = () => isPhoneTouchDevice() || isTabletTouchDevice();
 const getViewportWidth = () => Math.max(
   320,

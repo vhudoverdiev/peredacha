@@ -1,7 +1,7 @@
 {% set layout_mode %}{% block layout_mode %}app{% endblock %}{% endset %}
 {% if request.endpoint == 'main.inspections' or request.args.get('hub') == '1' and request.endpoint in inspection_hub_endpoints %}{% set layout_mode = 'objects' %}{% endif %}
 <!doctype html>
-<html lang="ru" class="{% if current_user.is_authenticated %}app-root{% else %}auth-root{% endif %}{% if current_user.is_authenticated and layout_mode.strip() == 'app' and current_user.role not in ['executor', 'painter', 'handyman', 'glazier'] %} desktop-shell-with-sidebar{% endif %}">
+<html lang="ru"{% if config.DEMO_MODE %} data-demo-mode{% endif %} class="{% if current_user.is_authenticated %}app-root{% else %}auth-root{% endif %}{% if current_user.is_authenticated and layout_mode.strip() == 'app' and current_user.role not in ['executor', 'painter', 'handyman', 'glazier'] %} desktop-shell-with-sidebar{% endif %}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
@@ -152,7 +152,10 @@
       const hasTabletTouchProfile = isIpadOsLike
         || /iPad|Tablet|PlayBook|Silk|Kindle|KFAPWI|SM-T|Lenovo Tab/i.test(userAgent)
         || (/Android/i.test(userAgent) && !/Mobile/i.test(userAgent) && maxTouchPoints > 0);
-      const isPhoneTouchDevice = {{ (crm_design_phone_preview or false)|tojson }} || (coarseTouchPointer && isRealPhoneDevice);
+      const isDemoPhone = document.documentElement.hasAttribute('data-demo-mode')
+        && maxTouchPoints > 0 && (isRealPhoneDevice || window.matchMedia('(max-width: 767px)').matches);
+      const isPhoneTouchDevice = {{ (crm_design_phone_preview or false)|tojson }}
+        || isDemoPhone || (coarseTouchPointer && isRealPhoneDevice);
       const isTabletTouchDevice = coarseTouchPointer && !isRealPhoneDevice && hasTabletTouchProfile;
       const isTouchAppDevice = isPhoneTouchDevice || isTabletTouchDevice;
       const getTouchViewportProfile = () => {
@@ -1710,7 +1713,7 @@
   <script src="{{ url_for('static', filename='worker-offline-store.js') }}?v=1"></script>
   <script src="{{ url_for('static', filename='worker-offline.js') }}?v=6"></script>
   {% endif %}
-  <script src="{{ url_for('static', filename='script.js') }}?v=v741-action-dialog"></script>
+  <script src="{{ url_for('static', filename='script.js') }}?v=v742-demo-mobile"></script>
 {% if current_user.is_authenticated %}<script src="{{ url_for('static', filename='ai-assistant.js') }}?v=6"></script>{% endif %}
 </body>
 </html>
