@@ -27,7 +27,7 @@ DEMO_ROLES = {
 }
 WORKSPACE_COOKIE = "peredacha_demo_workspace"
 PUBLIC_DEMO_GENERATION = "public"
-MAX_WORKSPACES = 30
+MAX_WORKSPACES = 500
 WORKSPACE_LIFETIME_SECONDS = 2 * 60 * 60
 TOUR_COOLDOWN_SECONDS = 24 * 60 * 60
 DEMO_ACT_PATH = Path(__file__).resolve().parent / "document_templates" / "demo_inspection_act.pdf"
@@ -470,7 +470,7 @@ def install_demo_workspace(app):
         grant = grant_data(incoming.cookies.get(WORKSPACE_COOKIE))
         if grant and (root / grant[1]).is_dir() and time.time() - created_at(root / grant[1]) >= WORKSPACE_LIFETIME_SECONDS:
             grant = None
-        if incoming.method in {"GET", "HEAD"} and incoming.path == "/":
+        if incoming.method in {"GET", "HEAD"} and incoming.path == "/" and (not grant or "_project" not in incoming.args):
             return redirect(f"/demo/{PUBLIC_DEMO_GENERATION}?role=engineer", code=303)(environ, start_response)
         if incoming.method == "GET" and incoming.path.startswith("/demo/"):
             token = incoming.path.removeprefix("/demo/")
