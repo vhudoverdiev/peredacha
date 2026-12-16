@@ -137,9 +137,9 @@ def create_app(config_class=Config):
 
     @app.get("/apple-touch-icon.png")
     def public_apple_touch_icon():
-        response = app.send_static_file("apple-touch-icon.png")
-        response.headers["Cache-Control"] = "public, max-age=3600"
-        return response
+        from app.landing_editor import public_logo
+
+        return public_logo()
 
     @app.get("/robots.txt")
     def public_robots():

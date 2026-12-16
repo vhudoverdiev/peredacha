@@ -95,7 +95,8 @@ def site_branding():
     result["hide_install"] = saved.get("hide_install") is True
     result["app_host"] = urlsplit(result["login_url"]).netloc
     result["install_url"] = urljoin(result["landing_url"], "install.html")
-    result["icon_version"] = result.get("install_logo") or _content()["images"].get("logo") or "default"
+    icon = result.get("install_logo") or _content()["images"].get("logo") or "default"
+    result["icon_version"] = "branding-" + icon
     return result
 
 
@@ -480,7 +481,6 @@ def asset(filename):
 
 
 @public_bp.get("/landing-logo.png")
-@public_bp.get("/apple-touch-icon.png")
 def public_logo():
     filename = (site_branding().get("install_logo") if request.path == "/apple-touch-icon.png" else None) or _content()["images"].get("logo")
     if not filename or not ASSET_PATTERN.fullmatch(filename):
