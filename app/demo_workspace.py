@@ -3,7 +3,6 @@ import hmac
 import ipaddress
 import re
 import secrets
-import shutil
 import sqlite3
 import time
 from contextlib import closing
@@ -29,7 +28,7 @@ DEMO_ROLES = {
 WORKSPACE_COOKIE = "peredacha_demo_workspace"
 PUBLIC_DEMO_GENERATION = "public"
 MAX_WORKSPACES = 500
-WORKSPACE_LIFETIME_SECONDS = 2 * 60 * 60
+WORKSPACE_COOKIE_MAX_AGE = 365 * 24 * 60 * 60
 TOUR_COOLDOWN_SECONDS = 24 * 60 * 60
 DEMO_ACT_PATH = Path(__file__).resolve().parent / "document_templates" / "demo_inspection_act.pdf"
 DEMO_ACT_NAME = "Учебный акт осмотра.pdf"
@@ -442,25 +441,11 @@ def install_demo_workspace(app):
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         with (root / ".allocate").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            folders = [item for item in root.iterdir() if item.is_dir()]
-            oldest = time.time() - WORKSPACE_LIFETIME_SECONDS
-            for item in folders[:]:
-                if created_at(item) < oldest:
-                    shutil.rmtree(item)
-                    folders.remove(item)
-            if len(folders) >= MAX_WORKSPACES:
+            if sum(item.is_dir() for item in root.iterdir()) >= MAX_WORKSPACES:
                 return None
             workspace_id = secrets.token_hex(16)
-            folder = root / workspace_id
-            folder.mkdir(mode=0o700)
-            (folder / ".created").write_text(str(time.time()), encoding="ascii")
+            (root / workspace_id).mkdir(mode=0o700)
             return workspace_id
-
-    def created_at(folder):
-        marker = folder / ".created"
-        if not marker.exists():
-            marker.write_text(str(time.time()), encoding="ascii")
-        return float(marker.read_text(encoding="ascii"))
 
     ready = []
     ready_lock = Lock()
@@ -468,25 +453,16 @@ def install_demo_workspace(app):
 
     def take_workspace():
         with ready_lock:
-            while ready:
-                workspace_id, _ = ready.pop()
-                folder = root / workspace_id
-                try:
-                    if time.time() - created_at(folder) < WORKSPACE_LIFETIME_SECONDS:
-                        (folder / ".created").write_text(str(time.time()), encoding="ascii")
-                        refill.set()
-                        return workspace_id
-                except FileNotFoundError:
-                    continue
+            if ready:
+                workspace_id = ready.pop()
+                refill.set()
+                return workspace_id
         refill.set()
         return allocate_workspace()
 
     def prepare_workspaces():
         while True:
             with ready_lock:
-                cutoff = time.time() - WORKSPACE_LIFETIME_SECONDS + 60
-                ready[:] = [(workspace_id, prepared) for workspace_id, prepared in ready
-                            if prepared > cutoff]
                 needed = len(ready) < 2
             if needed:
                 try:
@@ -494,7 +470,7 @@ def install_demo_workspace(app):
                     if workspace_id:
                         workspace(workspace_id)
                         with ready_lock:
-                            ready.append((workspace_id, time.time()))
+                            ready.append(workspace_id)
                         continue
                 except Exception:
                     app.logger.exception("Could not prepare demo workspace")
@@ -513,14 +489,8 @@ def install_demo_workspace(app):
         if incoming.path in {"/service-worker.js", "/service-worker-reset"}:
             return Response(status=404)(environ, start_response)
         grant = grant_data(incoming.cookies.get(WORKSPACE_COOKIE))
-        if grant:
-            folder = root / grant[1]
-            try:
-                expired = not folder.is_dir() or time.time() - created_at(folder) >= WORKSPACE_LIFETIME_SECONDS
-            except FileNotFoundError:
-                expired = True
-            if expired:
-                grant = None
+        if grant and not (root / grant[1]).is_dir():
+            grant = None
         if incoming.method in {"GET", "HEAD"} and incoming.path == "/" and (not grant or "_project" not in incoming.args):
             return redirect(f"/demo/{PUBLIC_DEMO_GENERATION}?role=engineer", code=303)(environ, start_response)
         if incoming.method == "GET" and incoming.path.startswith("/demo/"):
@@ -540,7 +510,7 @@ def install_demo_workspace(app):
                 target = "/demo-session/engineer" if incoming.args.get("role") == "engineer" else "/demo-session/start"
                 response = redirect(target, code=303)
                 response.set_cookie(WORKSPACE_COOKIE, signer.dumps([generation, workspace_id]),
-                                    httponly=True, secure=secure, samesite="Lax")
+                                    max_age=WORKSPACE_COOKIE_MAX_AGE, httponly=True, secure=secure, samesite="Lax")
                 response.headers["Referrer-Policy"] = "no-referrer"
                 response.headers["Cache-Control"] = "private, no-store"
                 return response(environ, start_response)
