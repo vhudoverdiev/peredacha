@@ -24,12 +24,12 @@ commit=$(git rev-parse HEAD)
 git push origin main
 
 ssh_key="$HOME/.ssh/serverper_ed25519"
-server=root@195.208.125.4
+server=root@9.247.229.95
 port=22
 scp -q -i "$ssh_key" -o BatchMode=yes -P "$port" deploy/deployper-server.sh "$server:/usr/local/sbin/deployper-server"
 ssh -i "$ssh_key" -o BatchMode=yes -p "$port" "$server" "chmod 700 /usr/local/sbin/deployper-server && /usr/local/sbin/deployper-server '$commit'"
 
-http_code=$(ssh -i "$ssh_key" -o BatchMode=yes -p "$port" "$server" "curl --noproxy '*' --silent --show-error --location --output /dev/null --write-out '%{http_code}' --max-time 15 --resolve 'crm-peredacha.ru:443:127.0.0.1' 'https://crm-peredacha.ru/login'")
+http_code=$(ssh -i "$ssh_key" -o BatchMode=yes -p "$port" "$server" "curl --noproxy '*' --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 15 --resolve 'lk.crm-peredacha.ru:443:127.0.0.1' 'https://lk.crm-peredacha.ru/login'")
 if [[ "$http_code" != 200 ]]; then
     echo "Код обновлён, но публичная проверка CRM вернула HTTP $http_code" >&2
     exit 1

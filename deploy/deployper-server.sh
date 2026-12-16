@@ -26,7 +26,9 @@ git_app merge-base --is-ancestor "$target" origin/main
 
 systemctl start peredacha-backup.service
 git_app reset --hard "$target"
-restorecon -RF "$project/landing"
+if command -v restorecon >/dev/null 2>&1; then
+    restorecon -RF "$project/landing"
+fi
 runuser -u peredacha -- env PIP_NO_CACHE_DIR=1 "$project/venv/bin/pip" install -q -r "$project/requirements.txt"
 runuser -u peredacha -- "$project/venv/bin/python" -m compileall -q "$project/app"
 main_pid=$(systemctl show -p MainPID --value peredacha.service)
