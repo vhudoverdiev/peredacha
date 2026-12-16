@@ -5,10 +5,14 @@ import re
 import shutil
 from tempfile import NamedTemporaryFile
 
-LEGACY_EDITOR_TAGS = """  <link rel="stylesheet" href="landing-editor.css?v=1">
-  <script src="landing-content.js?v=1" defer></script>
+EDITOR_TAGS = """  <link rel="stylesheet" href="landing-editor.css?v=9">
+  <script src="landing-content.js?v=16" defer></script>
+  <style id="landing-glow-initial">
+    :root:not([data-landing-content-ready]) :is(.ambient--lime, .ambient--ring, .stage-ring) {
+      visibility: hidden;
+    }
+  </style>
 """
-EDITOR_TAGS = LEGACY_EDITOR_TAGS.replace("?v=1", "?v=14")
 
 
 def connect_editor(markup):
@@ -24,6 +28,7 @@ def connect_editor(markup):
     old_tags = re.compile(
         r'  <link rel="stylesheet" href="landing-editor\.css\?v=\d+">\s*'
         r'<script src="landing-content\.js\?v=\d+" defer></script>\s*'
+        r'(?:<style id="landing-glow-initial">[^<]*</style>\s*)?'
     )
     if len(old_tags.findall(markup)) == 1:
         return old_tags.sub(EDITOR_TAGS, markup, count=1)

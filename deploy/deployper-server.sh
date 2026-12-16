@@ -38,6 +38,7 @@ systemctl kill --kill-who=main --signal=HUP peredacha.service
 for attempt in $(seq 1 30); do
     current_worker=$(pgrep -P "$main_pid" | grep -vx "$old_worker" | head -1 || true)
     if [[ -n "$current_worker" && "$current_worker" != "$old_worker" ]] && systemctl is-active --quiet peredacha.service && curl --noproxy '*' -fs -o /dev/null http://127.0.0.1:8000/login; then
+        runuser -u peredacha -- "$project/venv/bin/python" "$project/app/landing_markup.py"
         trap - EXIT
         echo "CRM обновлена: $target"
         exit 0
