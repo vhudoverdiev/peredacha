@@ -47,6 +47,40 @@ ASSETS = {
     "hero_image": ("Изображение интерфейса", "assets/crm-dashboard-laptop.jpg", 1600),
     "portrait": ("Фото разработчика", "assets/developer-photo-vladimir.jpg", 640),
 }
+SITE_BRANDING_FIELDS = {
+    "app_name": ("Название приложения", "Передача", 40),
+    "login_title": ("Название рядом с логотипом на входе", "Передача", 60),
+    "back_label": ("Подпись ссылки назад", "на лендинг", 60),
+    "kicker": ("Подпись страницы установки", "Установка на iPhone", 80),
+    "title": ("Заголовок страницы установки", "Мобильное приложение", 100),
+    "lead": ("Описание страницы установки", "Открывайте систему одним касанием — без поиска сайта и лишних вкладок.", 250),
+    "web_button": ("Кнопка веб-версии", "Использовать веб-версию", 70),
+    "web_hint": ("Подпись кнопки", "Перейти к окну входа", 80),
+    "step_1_title": ("Шаг 1 — заголовок", "Откройте сайт в Safari", 90),
+    "step_1_body": ("Шаг 1 — описание", "В нижней панели Safari нажмите кнопку «Поделиться».", 200),
+    "step_2_title": ("Шаг 2 — заголовок", "Выберите «На экран Домой»", 90),
+    "step_2_body": ("Шаг 2 — описание", "Прокрутите меню действий вниз и нажмите этот пункт.", 200),
+    "step_3_title": ("Шаг 3 — заголовок", "Подтвердите добавление", 90),
+    "step_3_body": ("Шаг 3 — описание", "Нажмите «Добавить». Иконка приложения появится на главном экране.", 200),
+    "ready_title": ("Финальный блок — заголовок", "Поздравляем", 80),
+    "ready_body": ("Финальный блок — описание", "Открывайте приложение с домашнего экрана одним касанием.", 200),
+}
+
+
+def site_branding():
+    try:
+        saved = json.loads(get_setting("site_branding", "{}") or "{}")
+    except (TypeError, ValueError):
+        saved = {}
+    result = {key: value[1] for key, value in SITE_BRANDING_FIELDS.items()}
+    result.update({key: value for key, value in saved.items()
+                   if key in SITE_BRANDING_FIELDS and isinstance(value, str) and 0 < len(value) <= SITE_BRANDING_FIELDS[key][2]})
+    result["accent"] = saved.get("accent") if isinstance(saved.get("accent"), str) and HEX_COLOR.fullmatch(saved["accent"]) else "#7bcc18"
+    for slot in ("install_logo", "login_logo"):
+        filename = saved.get(slot)
+        if isinstance(filename, str) and ASSET_PATTERN.fullmatch(filename):
+            result[slot] = filename
+    return result
 BLOCKS = {
     "hero_visual": "Изображение на первом экране",
     "tablet_glow": "Подсветка за планшетом",
@@ -262,6 +296,53 @@ def landing_settings():
     ), 400 if errors else 200
 
 
+@bp.route("/settings/site-branding", methods=["GET", "POST"])
+@login_required
+def site_branding_settings():
+    if current_user.role != ROLE_ADMIN:
+        abort(403)
+    branding = site_branding()
+    errors = []
+    if request.method == "POST":
+        updated = {}
+        for key, (label, default, limit) in SITE_BRANDING_FIELDS.items():
+            value = (request.form.get(key, default) or "").strip()
+            if not value or len(value) > limit:
+                errors.append(f"«{label}» — от 1 до {limit} символов.")
+            else:
+                updated[key] = value
+        accent = request.form.get("accent", "")
+        if HEX_COLOR.fullmatch(accent):
+            updated["accent"] = accent.lower()
+        else:
+            errors.append("Выберите корректный цвет акцента.")
+        prepared = {}
+        for slot, label in (("install_logo", "Иконка установки"), ("login_logo", "Логотип входа")):
+            if request.form.get(f"reset_{slot}") != "1" and branding.get(slot):
+                updated[slot] = branding[slot]
+            upload = request.files.get(slot)
+            if upload and upload.filename:
+                try:
+                    prepared[slot] = _prepare_image(upload, 512)
+                except ValueError as error:
+                    errors.append(f"«{label}». {error}")
+        if not errors:
+            updated.update({slot: _store_image(data) for slot, data in prepared.items()})
+            set_setting("site_branding", json.dumps(updated, ensure_ascii=False))
+            db.session.commit()
+            flash("Оформление установки и входа обновлено.", "success")
+            return redirect(url_for("main.site_branding_settings"), code=303)
+        branding = {**branding, **updated}
+    return render_template("site_branding_settings.html", branding=branding,
+                           fields=SITE_BRANDING_FIELDS, errors=errors), 400 if errors else 200
+
+
+@public_bp.get("/install.html")
+def install_page():
+    branding = site_branding()
+    return render_template("install.html", branding=branding)
+
+
 @bp.get("/settings/landing/draft-assets/<filename>")
 @login_required
 def landing_draft_asset(filename):
@@ -361,7 +442,7 @@ def asset(filename):
 @public_bp.get("/landing-logo.png")
 @public_bp.get("/apple-touch-icon.png")
 def public_logo():
-    filename = _content()["images"].get("logo")
+    filename = (site_branding().get("install_logo") if request.path == "/apple-touch-icon.png" else None) or _content()["images"].get("logo")
     if not filename or not ASSET_PATTERN.fullmatch(filename):
         return send_from_directory(LANDING_DIR / "assets", "brand-logo.png", mimetype="image/png")
     path = _asset_dir() / filename

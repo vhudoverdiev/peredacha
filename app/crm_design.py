@@ -111,16 +111,23 @@ def _draft_key():
 
 @bp.app_context_processor
 def crm_design_context():
+    from app.landing_editor import site_branding
+
     design = published_design()
+    branding = site_branding()
+    logos = {
+        slot: url_for("crm_design_assets.logo", filename=filename)
+        for slot, filename in {"default": design.get("logo"), **design.get("logos", {})}.items()
+        if filename
+    }
+    if branding.get("login_logo"):
+        logos["login"] = url_for("landing_public.asset", filename=branding["login_logo"])
     preview = (current_user.is_authenticated and current_user.role == ROLE_ADMIN
                and request.args.get("_crm_design_preview") == "1")
     return {
         "crm_design": design,
-        "crm_design_logos": {
-            slot: url_for("crm_design_assets.logo", filename=filename)
-            for slot, filename in {"default": design.get("logo"), **design.get("logos", {})}.items()
-            if filename
-        },
+        "crm_design_logos": logos,
+        "site_branding": branding,
         "crm_design_preview": preview,
         "crm_design_phone_preview": preview and request.args.get("_crm_design_device") == "phone",
     }

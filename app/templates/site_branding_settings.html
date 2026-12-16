@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block layout_mode %}settings{% endblock %}
+{% block title %}Установка на iPhone и вход{% endblock %}
+{% block content %}
+<div class="settings-page-shell">
+  <div class="page-head settings-page-head"><h1 class="page-title">Установка на iPhone и вход</h1></div>
+  {% include "_settings_tabs.html" %}
+  {% if errors %}<div class="alert alert-danger">{{ errors|join(' ') }}</div>{% endif %}
+  <form method="post" enctype="multipart/form-data" class="card content-card p-4">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <p class="text-muted">Эти настройки меняют страницу установки, её иконку на экране iPhone и название рядом с логотипом на входе.</p>
+    <div class="row g-3 mb-4">
+      {% for slot, label in [('install_logo', 'Иконка установки и экрана Домой'), ('login_logo', 'Логотип экрана входа')] %}
+      <div class="col-12 col-md-6">
+        <label class="form-label fw-semibold" for="{{ slot }}">{{ label }}</label>
+        {% if branding.get(slot) %}{% set preview_logo = url_for('landing_public.asset', filename=branding[slot]) %}
+        {% elif slot == 'login_logo' %}{% set preview_logo = crm_design_logos.get('login') or '/landing-logo.png' %}
+        {% else %}{% set preview_logo = '/apple-touch-icon.png' %}{% endif %}
+        <div class="mb-2"><img src="{{ preview_logo }}" width="96" height="96" class="rounded border object-fit-contain" alt="{{ label }}"></div>
+        <input class="form-control" id="{{ slot }}" name="{{ slot }}" type="file" accept="image/png,image/jpeg,image/webp">
+        {% if branding.get(slot) %}<label class="form-check mt-2"><input class="form-check-input" type="checkbox" name="reset_{{ slot }}" value="1"><span class="form-check-label">Использовать логотип лендинга</span></label>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    <div class="row g-3">
+      {% for key, (label, default, limit) in fields.items() %}
+      <div class="col-12 col-md-6">
+        <label class="form-label fw-semibold" for="branding-{{ key }}">{{ label }}</label>
+        {% if limit >= 200 %}<textarea class="form-control" id="branding-{{ key }}" name="{{ key }}" rows="2" maxlength="{{ limit }}" required>{{ branding[key] }}</textarea>
+        {% else %}<input class="form-control" id="branding-{{ key }}" name="{{ key }}" type="text" value="{{ branding[key] }}" maxlength="{{ limit }}" required>{% endif %}
+      </div>
+      {% endfor %}
+      <div class="col-12 col-md-6"><label class="form-label fw-semibold" for="branding-accent">Цвет акцентов</label><input class="form-control form-control-color" id="branding-accent" name="accent" type="color" value="{{ branding.accent }}"></div>
+    </div>
+    <div class="d-flex flex-wrap gap-2 mt-4">
+      <button class="btn btn-primary" type="submit">Сохранить</button>
+      <a class="btn btn-outline-secondary" href="https://crm-peredacha.ru/install.html?preview=1" target="_blank" rel="noopener">Открыть страницу установки</a>
+      <a class="btn btn-outline-secondary" href="{{ url_for('auth.login') }}" target="_blank" rel="noopener">Открыть страницу входа</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

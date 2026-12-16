@@ -5,7 +5,7 @@ from flask_login import current_user
 
 GLOBAL_ENDPOINTS = {
     'main.objects', 'main.object_order', 'main.object_open',
-    'main.crm_design_settings', 'main.landing_settings', 'main.landing_preview', 'main.landing_draft_asset', 'main.demo_settings',
+    'main.crm_design_settings', 'main.landing_settings', 'main.site_branding_settings', 'main.landing_preview', 'main.landing_draft_asset', 'main.demo_settings',
     'main.developer_updates', 'main.developer_update_edit',
     'main.developer_update_withdraw', 'main.developer_update_delete',
     'main.developer_message_send', 'main.developer_message_revoke',

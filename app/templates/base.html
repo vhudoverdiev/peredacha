@@ -78,14 +78,14 @@
         data-default-logo="{{ url_for('static', filename='favicon.ico') }}?v=v610-akvilon-original"
         href="{{ crm_tab_logo ~ '?format=favicon&v=2' if crm_tab_logo else url_for('static', filename='favicon.ico') ~ '?v=v610-akvilon-original' }}"
         type="{{ 'image/png' if crm_tab_logo else 'image/x-icon' }}" sizes="{{ '64x64' if crm_tab_logo else 'any' }}">
-  <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='apple-touch-icon.png') }}?v=v327-mobile-shell-unify">
-  <link rel="apple-touch-icon-precomposed" sizes="180x180" href="{{ url_for('static', filename='apple-touch-icon.png') }}?v=v327-mobile-shell-unify">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="apple-touch-icon-precomposed" href="/apple-touch-icon.png">
   <link rel="apple-touch-startup-image" href="{{ url_for('static', filename='apple-splash-1320x2868.png') }}?v=v608-iphone-16-pro-max-launch" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3)">
   <link rel="apple-touch-startup-image" href="{{ url_for('static', filename='apple-splash-1290x2796.png') }}?v=v607-solid-mobile-launch" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3)">
   <link rel="apple-touch-startup-image" href="{{ url_for('static', filename='apple-splash.png') }}?v=v607-solid-mobile-launch">
   <link rel="manifest" href="{{ url_for('static', filename='site.webmanifest') }}?v=v473-safe-area-colors">
   <meta name="application-name" content="Передача">
-  <meta name="apple-mobile-web-app-title" content="Передача">
+  <meta name="apple-mobile-web-app-title" content="{{ site_branding.app_name }}">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -1604,8 +1604,8 @@
 <main class="auth-shell">
   <div class="auth-brand">
     <div class="auth-brand-main">
-      <div class="brand-mark"><img class="brand-mark-image" data-crm-logo="login" data-default-logo="{{ url_for('static', filename='brand-logo.png') }}" src="{{ crm_design_logos.get('login') or crm_design_logos.get('default') or url_for('static', filename='brand-logo.png') }}" width="48" height="48" alt=""></div>
-      <div class="auth-brand-title">Передача</div>
+      <div class="brand-mark"><img class="brand-mark-image" {% if not site_branding.get('login_logo') %}data-crm-logo="login"{% endif %} data-default-logo="{{ url_for('static', filename='brand-logo.png') }}" src="{{ crm_design_logos.get('login') or crm_design_logos.get('default') or url_for('static', filename='brand-logo.png') }}" width="48" height="48" alt=""></div>
+      <div class="auth-brand-title">{{ site_branding.login_title }}</div>
     </div>
   </div>
   {% with messages = get_flashed_messages(with_categories=true) %}

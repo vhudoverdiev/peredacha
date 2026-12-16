@@ -63,7 +63,7 @@ def _format_ru_datetime(value) -> str:
 def _is_static_asset_request() -> bool:
     endpoint = request.endpoint or ""
     path = request.path or ""
-    return endpoint in {"static", "landing_public.content", "landing_public.asset", "landing_public.preview_asset", "crm_design_assets.logo"} or path.startswith("/static/") or endpoint == "main.service_worker" or path == "/service-worker.js" or path in {"/favicon.ico", "/apple-touch-icon.png", "/robots.txt"}
+    return endpoint in {"static", "landing_public.content", "landing_public.asset", "landing_public.preview_asset", "landing_public.public_logo", "crm_design_assets.logo"} or path.startswith("/static/") or endpoint == "main.service_worker" or path == "/service-worker.js" or path in {"/favicon.ico", "/apple-touch-icon.png", "/robots.txt"}
 
 
 def _is_flask_push_cli_invocation() -> bool:

@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="format-detection" content="telephone=no">
+  <meta name="theme-color" content="{{ branding.accent }}">
+  <title>Мобильное приложение «{{ branding.app_name }}»</title>
+  <script>
+    (function () {
+      var isIphone = /iPhone|iPod/i.test(window.navigator.userAgent || "");
+      var isLocalPreview = window.location.search.indexOf("preview=1") !== -1 || !window.location.hostname || ["127.0.0.1", "localhost"].indexOf(window.location.hostname) !== -1;
+      if (!isIphone && !isLocalPreview) window.location.replace("./");
+    })();
+  </script>
+  <link rel="icon" href="/apple-touch-icon.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="stylesheet" href="install.css?v=20260711-ios-install-guide-v10">
+  <style>
+    :root { --green: {{ branding.accent }}; --green-dark: color-mix(in srgb, {{ branding.accent }}, #000 18%); }
+    .install-kicker, .step-number, .step-domain, .web-version-symbol, .web-version-arrow { color: var(--green) !important; }
+    .install-app-icon { background: linear-gradient(145deg, color-mix(in srgb, var(--green), #fff 18%), var(--green)); }
+    .share-target, .share-sheet .home-row { border-color: var(--green); }
+    .ready-brand > span { background: var(--green); }
+  </style>
+</head>
+<body>
+  <main class="install-page">
+    <header class="install-hero">
+      <div class="install-hero-copy">
+        <a class="install-back" href="./" aria-label="Вернуться на главную">
+          <span aria-hidden="true">←</span><span>{{ branding.back_label }}</span>
+        </a>
+        <p class="install-kicker">{{ branding.kicker }}</p>
+        <h1>{{ branding.title }}</h1>
+        <p class="install-lead">{{ branding.lead }}</p>
+      </div>
+      <div class="install-app-icon" aria-hidden="true">
+        <img src="/apple-touch-icon.png" alt="">
+      </div>
+    </header>
+
+    <a class="web-version-button web-version-button-top" href="https://lk.crm-peredacha.ru/login">
+      <span class="web-version-symbol" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M5 6.5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2Z"/><path d="M3 10h18M7 8.2h.01M10 8.2h.01"/></svg>
+      </span>
+      <span><b>{{ branding.web_button }}</b><small>{{ branding.web_hint }}</small></span>
+      <span class="web-version-arrow" aria-hidden="true">›</span>
+    </a>
+
+    <section class="install-steps" aria-label="Инструкция по установке">
+      <article class="install-step">
+        <div class="step-copy">
+          <span class="step-number">01</span>
+          <div>
+            <h2>{{ branding.step_1_title }}</h2>
+            <p class="step-domain">lk.crm-peredacha.ru</p>
+            <p>{{ branding.step_1_body }}</p>
+          </div>
+        </div>
+        <div class="iphone-mock iphone-safari" aria-hidden="true">
+          <div class="iphone-island"></div>
+          <div class="iphone-status"><b>9:41</b><span>●●●  Wi‑Fi  ▰</span></div>
+          <div class="safari-page-mark"><img src="/apple-touch-icon.png" alt=""><b>{{ branding.app_name }}</b></div>
+          <div class="safari-address"><b>lk.crm-peredacha.ru</b><span class="safari-refresh">↻</span></div>
+          <div class="safari-toolbar">
+            <span>‹</span><span class="is-muted">›</span>
+            <span class="share-target">
+              <svg viewBox="0 0 24 24"><path d="M12 15V3m0 0L8 7m4-4 4 4M6 10v9h12v-9"/></svg>
+            </span>
+            <span>▤</span><span>▢</span>
+          </div>
+        </div>
+      </article>
+
+      <article class="install-step">
+        <div class="step-copy">
+          <span class="step-number">02</span>
+          <div>
+            <h2>{{ branding.step_2_title }}</h2>
+            <p>{{ branding.step_2_body }}</p>
+          </div>
+        </div>
+        <div class="iphone-mock iphone-menu" aria-hidden="true">
+          <div class="iphone-island"></div>
+          <div class="iphone-status"><b>9:41</b><span>●●●  Wi‑Fi  ▰</span></div>
+          <div class="share-sheet">
+            <div>Добавить в Избранное <span>☆</span></div>
+            <div>Добавить в закладки <span>▤</span></div>
+            <div>Добавить в заметки <span>▧</span></div>
+            <div class="home-row"><b>На экран «Домой»</b><span>⊞</span></div>
+            <div>В список для чтения <span>◎</span></div>
+          </div>
+        </div>
+      </article>
+
+      <article class="install-step">
+        <div class="step-copy">
+          <span class="step-number">03</span>
+          <div>
+            <h2>{{ branding.step_3_title }}</h2>
+            <p>{{ branding.step_3_body }}</p>
+          </div>
+        </div>
+        <div class="iphone-mock iphone-home" aria-hidden="true">
+          <div class="iphone-island"></div>
+          <div class="iphone-status iphone-status-light"><b>9:41</b><span>●●●  Wi‑Fi  ▰</span></div>
+          <div class="home-glow"></div>
+          <div class="home-app">
+            <img src="/apple-touch-icon.png" alt="">
+            <b>{{ branding.app_name }}</b>
+          </div>
+          <div class="home-dock"><span></span><span></span><span></span><span></span></div>
+        </div>
+      </article>
+    </section>
+
+    <section class="install-ready">
+      <div class="ready-brand" aria-hidden="true"><img src="/apple-touch-icon.png" alt=""><span>✓</span></div>
+      <div class="ready-copy">
+        <small>{{ branding.ready_title }}</small>
+        <span>{{ branding.ready_body }}</span>
+      </div>
+    </section>
+
+  </main>
+
+</body>
+</html>

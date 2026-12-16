@@ -170,7 +170,7 @@
     for (const key of ['hero_button', 'final_button']) {
       const button = document.querySelector(textTargets[key]);
       if (!button) continue;
-      if (!buttonLinks.has(key)) buttonLinks.set(key, button.getAttribute('href'));
+      if (!buttonLinks.has(key)) buttonLinks.set(key, new URL('/login', api).href);
       const demo = destinations[key] === 'demo';
       button.toggleAttribute('data-landing-demo-link', demo);
       button.href = demo ? (demoUrl || new URL('/landing-demo', api).href) : buttonLinks.get(key);
@@ -182,6 +182,7 @@
     const labels = {...text};
     for (const key of ['hero_button', 'final_button']) {
       if (destinations[key] === 'demo' && !Object.hasOwn(labels, key)) labels[key] = 'Перейти в демо-доступ';
+      if (destinations[key] !== 'demo' && !Object.hasOwn(labels, key)) labels[key] = key === 'hero_button' ? 'Перейти в кабинет' : 'Начать работать';
     }
     text = labels;
     root.toggleAttribute('data-landing-feature-descriptions', show_feature_descriptions === true);

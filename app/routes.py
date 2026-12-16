@@ -2643,7 +2643,7 @@ def _mobile_phone_allowed_endpoints() -> set[str]:
             "main.assignment_issued_employee_export",
         })
     if current_user.role == ROLE_ADMIN:
-        allowed.update({"main.site_settings", "main.crm_design_settings", "main.landing_settings", "main.landing_preview", "main.landing_draft_asset", "main.demo_settings", "main.developer_updates","main.developer_update_edit",
+        allowed.update({"main.site_settings", "main.crm_design_settings", "main.landing_settings", "main.site_branding_settings", "main.landing_preview", "main.landing_draft_asset", "main.demo_settings", "main.developer_updates","main.developer_update_edit",
                         "main.developer_update_withdraw","main.developer_message_send","main.developer_message_revoke","main.developer_update_delete","main.developer_message_delete"})
     if can_use_project_workflows(current_user):
         allowed.update(PROJECT_WORKFLOW_ENDPOINTS)
