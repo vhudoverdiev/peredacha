@@ -547,7 +547,17 @@ def install_demo_workspace(app):
         elif grant and (root / grant[1]).is_dir():
             environ["wsgi.url_scheme"] = "https" if secure else "http"
             return workspace(grant[1]).wsgi_app(environ, start_response)
-        response = redirect("/", code=303)
+        if incoming.path in {"/demo-session/start", "/demo-session/engineer"}:
+            response = Response(
+                '<!doctype html><html lang="ru"><meta charset="utf-8">'
+                '<meta name="viewport" content="width=device-width, initial-scale=1">'
+                '<title>Вход в демо</title><main><h1>Демо не открылось</h1>'
+                '<p>Браузер не сохранил сессию демо. Попробуйте открыть её ещё раз.</p>'
+                '<p><a href="/">Открыть демо заново</a></p></main></html>',
+                status=409, content_type="text/html; charset=utf-8",
+            )
+        else:
+            response = redirect("/", code=303)
         response.headers["Cache-Control"] = "private, no-store"
         return response(environ, start_response)
 
