@@ -120,8 +120,9 @@ def crm_design_context():
         for slot, filename in {"default": design.get("logo"), **design.get("logos", {})}.items()
         if filename
     }
-    if branding.get("login_logo"):
-        logos["login"] = url_for("landing_public.asset", filename=branding["login_logo"])
+    login_logo = branding.get("login_logo") or branding.get("install_logo")
+    if login_logo:
+        logos["login"] = url_for("landing_public.asset", filename=login_logo)
     preview = (current_user.is_authenticated and current_user.role == ROLE_ADMIN
                and request.args.get("_crm_design_preview") == "1")
     return {

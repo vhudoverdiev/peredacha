@@ -2,6 +2,7 @@
 import hashlib
 import json
 import re
+from urllib.parse import urljoin, urlsplit
 from io import BytesIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -80,7 +81,34 @@ def site_branding():
         filename = saved.get(slot)
         if isinstance(filename, str) and ASSET_PATTERN.fullmatch(filename):
             result[slot] = filename
+    host = request.host
+    landing_host = host.removeprefix("lk.").removeprefix("demo.")
+    scheme = "http" if landing_host.startswith(("localhost", "127.0.0.1")) else "https"
+    defaults = {
+        "landing_url": f"{scheme}://{landing_host}/",
+        "login_url": f"{scheme}://{host if host.startswith('lk.') else 'lk.' + landing_host}/login",
+        "demo_url": current_app.config.get("DEMO_ORIGIN") or f"{scheme}://demo.{landing_host}/",
+    }
+    for key, default in defaults.items():
+        value = saved.get(key)
+        result[key] = value if isinstance(value, str) and _valid_site_url(value) else default
+    result["hide_install"] = saved.get("hide_install") is True
+    result["app_host"] = urlsplit(result["login_url"]).netloc
+    result["install_url"] = urljoin(result["landing_url"], "install.html")
+    result["icon_version"] = result.get("install_logo") or _content()["images"].get("logo") or "default"
     return result
+
+
+def _valid_site_url(value):
+    if len(value) > 2048 or any(character.isspace() for character in value) or "\\" in value:
+        return False
+    try:
+        parsed = urlsplit(value)
+        port = parsed.port
+    except ValueError:
+        return False
+    return bool(parsed.hostname and port != 0 and not parsed.username and not parsed.password and not parsed.fragment
+                and (parsed.scheme == "https" or (parsed.scheme == "http" and parsed.hostname in {"localhost", "127.0.0.1"})))
 BLOCKS = {
     "hero_visual": "Изображение на первом экране",
     "tablet_glow": "Подсветка за планшетом",
@@ -316,6 +344,13 @@ def site_branding_settings():
             updated["accent"] = accent.lower()
         else:
             errors.append("Выберите корректный цвет акцента.")
+        for key, label in (("landing_url", "Адрес лендинга"), ("login_url", "Адрес входа в CRM"), ("demo_url", "Адрес демо")):
+            value = (request.form.get(key) or "").strip()
+            if _valid_site_url(value):
+                updated[key] = value
+            else:
+                errors.append(f"Укажите корректный HTTPS-адрес: «{label}».")
+        updated["hide_install"] = request.form.get("hide_install") == "1"
         prepared = {}
         for slot, label in (("install_logo", "Иконка установки"), ("login_logo", "Логотип входа")):
             if request.form.get(f"reset_{slot}") != "1" and branding.get(slot):
@@ -340,7 +375,14 @@ def site_branding_settings():
 @public_bp.get("/install.html")
 def install_page():
     branding = site_branding()
+    if branding["hide_install"] and request.args.get("preview") != "1":
+        return redirect(branding["login_url"], code=303)
     return render_template("install.html", branding=branding)
+
+
+@public_bp.get("/landing-login")
+def landing_login():
+    return redirect(site_branding()["login_url"], code=303)
 
 
 @bp.get("/settings/landing/draft-assets/<filename>")
@@ -399,11 +441,13 @@ def preview_asset(filename):
 
 @public_bp.get("/landing-content.json")
 def content():
-    from app.demo_workspace import demo_origin
-
     published = _content(None) if _active_version() == "stock" else _content()
-    origin = demo_origin(current_app.config.get("DEMO_ORIGIN"))
-    published["demo_url"] = origin + "/" if origin else ""
+    branding = site_branding()
+    published["demo_url"] = branding["demo_url"]
+    published["login_url"] = branding["login_url"]
+    published["install_url"] = branding["install_url"]
+    published["hide_install"] = branding["hide_install"]
+    published["apple_icon_url"] = "/apple-touch-icon.png?v=" + branding["icon_version"]
     published["images"] = {key: url_for("landing_public.asset", filename=name)
                            for key, name in published["images"].items()}
     response = jsonify(published)
@@ -415,12 +459,8 @@ def content():
 @public_bp.get("/landing-demo")
 def landing_demo():
     from app.demo_access import _private_headers
-    from app.demo_workspace import demo_origin
 
-    origin = demo_origin(current_app.config.get("DEMO_ORIGIN"))
-    if not origin:
-        return render_template("demo_public.html", available=False), 404, _private_headers()
-    return redirect(origin + "/", code=303), _private_headers()
+    return redirect(site_branding()["demo_url"], code=303), _private_headers()
 
 
 @public_bp.get("/landing-content/assets/<filename>")

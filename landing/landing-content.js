@@ -3,9 +3,7 @@
 
   const isPreview = location.pathname.startsWith('/settings/landing/preview/');
   const isLocal = ['localhost', '127.0.0.1'].includes(location.hostname);
-  const isCurrentSite = ['crm-peredacha.ru', 'www.crm-peredacha.ru'].includes(location.hostname);
-  const origins = isPreview || isCurrentSite ? [location.origin]
-    : isLocal ? [location.origin, 'http://127.0.0.1:5080'] : ['https://lk-crm.akvilon.tech'];
+  const origins = isLocal ? [location.origin, 'http://127.0.0.1:5080'] : [location.origin];
   const root = document.documentElement;
   const textTargets = {
     page_title: 'title',
@@ -164,21 +162,20 @@
     }
   }
 
-  const buttonLinks = new Map();
-
-  function applyDestinations(destinations, api, demoUrl) {
+  function applyDestinations(destinations, api, demoUrl, loginUrl) {
     for (const key of ['hero_button', 'final_button']) {
       const button = document.querySelector(textTargets[key]);
       if (!button) continue;
-      if (!buttonLinks.has(key)) buttonLinks.set(key, new URL('/login', api).href);
       const demo = destinations[key] === 'demo';
       button.toggleAttribute('data-landing-demo-link', demo);
-      button.href = demo ? (demoUrl || new URL('/landing-demo', api).href) : buttonLinks.get(key);
+      button.href = demo ? (demoUrl || new URL('/landing-demo', api).href)
+        : (loginUrl || new URL('/landing-login', api).href);
     }
   }
 
-  function applyContent({ text = {}, theme = 'brand', accent_overrides = {}, button_effects = {}, destinations = {}, demo_url = '', hidden = [], images = {}, show_feature_descriptions = false }, api, live = false) {
-    applyDestinations(destinations, api, demo_url);
+  function applyContent({ text = {}, theme = 'brand', accent_overrides = {}, button_effects = {}, destinations = {}, demo_url = '', login_url = '', apple_icon_url = '', hidden = [], images = {}, show_feature_descriptions = false }, api, live = false) {
+    applyDestinations(destinations, api, demo_url, login_url);
+    if (apple_icon_url && !live) document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute('href', new URL(apple_icon_url, api).href);
     const labels = {...text};
     for (const key of ['hero_button', 'final_button']) {
       if (destinations[key] === 'demo' && !Object.hasOwn(labels, key)) labels[key] = 'Перейти в демо-доступ';

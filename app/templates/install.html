@@ -10,11 +10,11 @@
     (function () {
       var isIphone = /iPhone|iPod/i.test(window.navigator.userAgent || "");
       var isLocalPreview = window.location.search.indexOf("preview=1") !== -1 || !window.location.hostname || ["127.0.0.1", "localhost"].indexOf(window.location.hostname) !== -1;
-      if (!isIphone && !isLocalPreview) window.location.replace("./");
+      if (!isIphone && !isLocalPreview) window.location.replace({{ branding.landing_url|tojson }});
     })();
   </script>
-  <link rel="icon" href="/apple-touch-icon.png">
-  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="icon" href="/apple-touch-icon.png?v={{ branding.icon_version }}">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png?v={{ branding.icon_version }}">
   <link rel="stylesheet" href="install.css?v=20260711-ios-install-guide-v10">
   <style>
     :root { --green: {{ branding.accent }}; --green-dark: color-mix(in srgb, {{ branding.accent }}, #000 18%); }
@@ -28,7 +28,7 @@
   <main class="install-page">
     <header class="install-hero">
       <div class="install-hero-copy">
-        <a class="install-back" href="./" aria-label="Вернуться на главную">
+        <a class="install-back" href="{{ branding.landing_url }}" aria-label="Вернуться на главную">
           <span aria-hidden="true">←</span><span>{{ branding.back_label }}</span>
         </a>
         <p class="install-kicker">{{ branding.kicker }}</p>
@@ -36,11 +36,11 @@
         <p class="install-lead">{{ branding.lead }}</p>
       </div>
       <div class="install-app-icon" aria-hidden="true">
-        <img src="/apple-touch-icon.png" alt="">
+        <img src="/apple-touch-icon.png?v={{ branding.icon_version }}" alt="">
       </div>
     </header>
 
-    <a class="web-version-button web-version-button-top" href="https://lk.crm-peredacha.ru/login">
+    <a class="web-version-button web-version-button-top" href="{{ branding.login_url }}">
       <span class="web-version-symbol" aria-hidden="true">
         <svg viewBox="0 0 24 24"><path d="M5 6.5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2Z"/><path d="M3 10h18M7 8.2h.01M10 8.2h.01"/></svg>
       </span>
@@ -54,15 +54,15 @@
           <span class="step-number">01</span>
           <div>
             <h2>{{ branding.step_1_title }}</h2>
-            <p class="step-domain">lk.crm-peredacha.ru</p>
+            <p class="step-domain">{{ branding.app_host }}</p>
             <p>{{ branding.step_1_body }}</p>
           </div>
         </div>
         <div class="iphone-mock iphone-safari" aria-hidden="true">
           <div class="iphone-island"></div>
           <div class="iphone-status"><b>9:41</b><span>●●●  Wi‑Fi  ▰</span></div>
-          <div class="safari-page-mark"><img src="/apple-touch-icon.png" alt=""><b>{{ branding.app_name }}</b></div>
-          <div class="safari-address"><b>lk.crm-peredacha.ru</b><span class="safari-refresh">↻</span></div>
+          <div class="safari-page-mark"><img src="/apple-touch-icon.png?v={{ branding.icon_version }}" alt=""><b>{{ branding.app_name }}</b></div>
+          <div class="safari-address"><b>{{ branding.app_host }}</b><span class="safari-refresh">↻</span></div>
           <div class="safari-toolbar">
             <span>‹</span><span class="is-muted">›</span>
             <span class="share-target">
@@ -107,7 +107,7 @@
           <div class="iphone-status iphone-status-light"><b>9:41</b><span>●●●  Wi‑Fi  ▰</span></div>
           <div class="home-glow"></div>
           <div class="home-app">
-            <img src="/apple-touch-icon.png" alt="">
+            <img src="/apple-touch-icon.png?v={{ branding.icon_version }}" alt="">
             <b>{{ branding.app_name }}</b>
           </div>
           <div class="home-dock"><span></span><span></span><span></span><span></span></div>
@@ -116,7 +116,7 @@
     </section>
 
     <section class="install-ready">
-      <div class="ready-brand" aria-hidden="true"><img src="/apple-touch-icon.png" alt=""><span>✓</span></div>
+      <div class="ready-brand" aria-hidden="true"><img src="/apple-touch-icon.png?v={{ branding.icon_version }}" alt=""><span>✓</span></div>
       <div class="ready-copy">
         <small>{{ branding.ready_title }}</small>
         <span>{{ branding.ready_body }}</span>
