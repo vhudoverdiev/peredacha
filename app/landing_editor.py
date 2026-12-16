@@ -73,7 +73,11 @@ def site_branding():
         saved = json.loads(get_setting("site_branding", "{}") or "{}")
     except (TypeError, ValueError):
         saved = {}
-    result = {key: value[1] for key, value in SITE_BRANDING_FIELDS.items()}
+    original = get_setting("site_branding_version") == "original"
+    if original:
+        saved = {key: saved[key] for key in ("landing_url", "login_url", "demo_url", "hide_install") if key in saved}
+    result = {"original": original}
+    result.update({key: value[1] for key, value in SITE_BRANDING_FIELDS.items()})
     result.update({key: value for key, value in saved.items()
                    if key in SITE_BRANDING_FIELDS and isinstance(value, str) and 0 < len(value) <= SITE_BRANDING_FIELDS[key][2]})
     result["accent"] = saved.get("accent") if isinstance(saved.get("accent"), str) and HEX_COLOR.fullmatch(saved["accent"]) else "#7bcc18"
@@ -96,7 +100,7 @@ def site_branding():
     result["app_host"] = urlsplit(result["login_url"]).netloc
     result["install_url"] = urljoin(result["landing_url"], "install.html")
     icon = result.get("install_logo") or _content()["images"].get("logo") or "default"
-    result["icon_version"] = "branding-" + icon
+    result["icon_version"] = "original-v1" if original else "branding-" + icon
     return result
 
 
@@ -333,6 +337,14 @@ def site_branding_settings():
     branding = site_branding()
     errors = []
     if request.method == "POST":
+        version = request.form.get("branding_version")
+        if version in {"original", "custom"}:
+            set_setting("site_branding_version", version)
+            db.session.commit()
+            flash("Оформление переключено.", "success")
+            return redirect(url_for("main.site_branding_settings"), code=303)
+        if branding["original"]:
+            abort(400)
         updated = {}
         for key, (label, default, limit) in SITE_BRANDING_FIELDS.items():
             value = (request.form.get(key, default) or "").strip()
@@ -482,7 +494,10 @@ def asset(filename):
 
 @public_bp.get("/landing-logo.png")
 def public_logo():
-    filename = (site_branding().get("install_logo") if request.path == "/apple-touch-icon.png" else None) or _content()["images"].get("logo")
+    branding = site_branding() if request.path == "/apple-touch-icon.png" else {}
+    if branding.get("original"):
+        return current_app.send_static_file("apple-touch-icon.png")
+    filename = branding.get("install_logo") or _content()["images"].get("logo")
     if not filename or not ASSET_PATTERN.fullmatch(filename):
         return send_from_directory(LANDING_DIR / "assets", "brand-logo.png", mimetype="image/png")
     path = _asset_dir() / filename

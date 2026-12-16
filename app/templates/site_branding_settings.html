@@ -6,6 +6,13 @@
   <div class="page-head settings-page-head"><h1 class="page-title">Установка на iPhone и вход</h1></div>
   {% include "_settings_tabs.html" %}
   {% if errors %}<div class="alert alert-danger">{{ errors|join(' ') }}</div>{% endif %}
+  <form method="post" class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <strong>Оформление на сайте</strong>
+    <button class="btn btn-outline-secondary" name="branding_version" value="original" {% if branding.original %}disabled{% endif %}>Вернуть исходное оформление</button>
+    <button class="btn btn-outline-secondary" name="branding_version" value="custom" {% if not branding.original %}disabled{% endif %}>Вернуть своё оформление</button>
+  </form>
+  {% if not branding.original %}
   <form method="post" enctype="multipart/form-data" class="card content-card p-4">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <p class="text-muted">Эти настройки меняют страницу установки, её иконку на экране iPhone и название рядом с логотипом на входе.</p>
@@ -44,5 +51,6 @@
       <a class="btn btn-outline-secondary" href="{{ url_for('auth.login') }}" target="_blank" rel="noopener">Открыть страницу входа</a>
     </div>
   </form>
+  {% endif %}
 </div>
 {% endblock %}
