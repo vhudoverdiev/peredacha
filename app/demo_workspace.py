@@ -10,6 +10,7 @@ from contextlib import closing
 from datetime import time as clock_time, timedelta
 from functools import lru_cache
 from pathlib import Path
+from threading import Event, Lock, Thread
 from urllib.parse import urlsplit
 
 from flask import abort, redirect, render_template, request, send_file, session, url_for
@@ -461,6 +462,50 @@ def install_demo_workspace(app):
             marker.write_text(str(time.time()), encoding="ascii")
         return float(marker.read_text(encoding="ascii"))
 
+    ready = []
+    ready_lock = Lock()
+    refill = Event()
+
+    def take_workspace():
+        with ready_lock:
+            while ready:
+                workspace_id, _ = ready.pop()
+                folder = root / workspace_id
+                try:
+                    if time.time() - created_at(folder) < WORKSPACE_LIFETIME_SECONDS:
+                        (folder / ".created").write_text(str(time.time()), encoding="ascii")
+                        refill.set()
+                        return workspace_id
+                except FileNotFoundError:
+                    continue
+        refill.set()
+        return allocate_workspace()
+
+    def prepare_workspaces():
+        while True:
+            with ready_lock:
+                cutoff = time.time() - WORKSPACE_LIFETIME_SECONDS + 60
+                ready[:] = [(workspace_id, prepared) for workspace_id, prepared in ready
+                            if prepared > cutoff]
+                needed = len(ready) < 2
+            if needed:
+                try:
+                    workspace_id = allocate_workspace()
+                    if workspace_id:
+                        workspace(workspace_id)
+                        with ready_lock:
+                            ready.append((workspace_id, time.time()))
+                        continue
+                except Exception:
+                    app.logger.exception("Could not prepare demo workspace")
+            refill.wait(30)
+            refill.clear()
+
+    def start_pool():
+        Thread(target=prepare_workspaces, name="demo-workspace-pool", daemon=True).start()
+
+    app.extensions["start_demo_workspace_pool"] = start_pool
+
     def middleware(environ, start_response):
         if environ.get("HTTP_HOST", "").lower() != host:
             return normal_app(environ, start_response)
@@ -489,7 +534,7 @@ def install_demo_workspace(app):
                 except BadSignature:
                     generation = None
             if active(generation):
-                workspace_id = grant[1] if grant else allocate_workspace()
+                workspace_id = grant[1] if grant else take_workspace()
                 if not workspace_id:
                     return Response("Все демонстрационные кабинеты заняты.", status=503)(environ, start_response)
                 target = "/demo-session/engineer" if incoming.args.get("role") == "engineer" else "/demo-session/start"
