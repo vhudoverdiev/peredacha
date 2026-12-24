@@ -232,11 +232,11 @@ def export_source_excel_reconstructed(tasks: Iterable[Task], filename_prefix: st
                 task.apartment.finishing_type if task.apartment else "",
                 task.work_point.display_number if task.work_point else "",
                 task.work_point.display_name if task.work_point else "",
-                _task_export_value(task, task.source_cell_value or task.description or "", prefix_dash=task.is_done),
+                _apartment_task_export_value(task),
                 task.responsible.full_name if task.responsible else "",
             ]
         )
-        if task.is_done:
+        if task.status == STATUS_DONE:
             for cell in ws[ws.max_row]:
                 new_font = copy(cell.font)
                 new_font.strike = True
@@ -765,9 +765,17 @@ def _normalize_source_work_point_headers(wb) -> dict[str, int]:
                     number = int(str(value).strip())
                 except (TypeError, ValueError):
                     continue
-                if number in canonical_numbers:
+                if number == 20 or number in canonical_numbers:
                     columns_by_number[number] = column_index
 
+            # Already exported journals use public numbers 20/21 for heat and water.
+            # Do not insert a second water column on re-export.
+            heat = columns_by_number.get(20)
+            if heat and number_row > 1 and columns_by_number.get(21) == heat + 1:
+                left = str(ws.cell(number_row - 1, heat).value).lower()
+                right = str(ws.cell(number_row - 1, heat + 1).value).lower()
+                if "отоплен" in left and "канализа" in right:
+                    break
             column_21 = columns_by_number.get(21)
             if not column_21 and old_combined_header:
                 label_candidate_row, label_candidate_column = old_combined_header
@@ -1027,6 +1035,94 @@ def _remove_retired_columns(workbook):
                     sheet.cell(below, cell.column).value = int(public)
 
 
+def _journal_targets(wb):
+    """Index blank project journals even when no task originated in Excel."""
+    from collections import defaultdict
+    from app.services.remark_catalog import point_keys
+
+    from app.services.task_service import map_base_columns, is_index_number_row
+
+    targets = defaultdict(set)
+    for ws in wb.worksheets:
+        for header, values in enumerate(ws.iter_rows(max_row=min(20, ws.max_row), values_only=True), 1):
+            base = map_base_columns(list(values))
+            if "apartment_number" in base and ("owner_name" in base or "construction_number" in base):
+                break
+        else:
+            continue
+        number_col = base["apartment_number"] + 1
+        points = {}
+        start = header + 1
+        for line in ws.iter_rows(min_row=header, max_row=min(header + 2, ws.max_row)):
+            if is_index_number_row([x.value for x in line]):
+                start = line[0].row + 1
+                break
+            if line[0].row > header and line[number_col - 1].value is not None:
+                break
+            for cell in line:
+                if cell.column <= number_col or not cell.value:
+                    continue
+                label = _export_point_name(cell.value)
+                keys = point_keys(cell.value)
+                if label.startswith("отступное тмц"):
+                    points[cell.column] = "26"
+                elif len(keys) == 1 and not label.startswith(("стоимость", "виновная")):
+                    points[cell.column] = keys[0]
+            start = line[0].row + 1
+        if not points:
+            continue
+        def section(text):
+            return next((kind for token, kind in (("коммерц", "commercial"), ("кладов", "storeroom"),
+                         ("машино", "parking"), ("парков", "parking"), ("квартир", "apartment"))
+                         if token in text), None)
+
+        kind = section(ws.title.lower()) or "apartment"
+        building = "1"
+        for (cell,) in ws.iter_rows(min_row=start, min_col=number_col, max_col=number_col):
+            value = str(cell.value or "").strip().lower()
+            if not value:
+                continue
+            if not re.search(r"\d", value):
+                kind = section(value) or kind
+                continue
+            corpus = re.fullmatch(r"(?:корпус\s*(\d+)|(\d+)\s*корпус)", value)
+            if corpus:
+                building = corpus[1] or corpus[2]
+                continue
+            match = re.fullmatch(r"(\d+)(?:\s*\((\d+)\))?\s*ком\.?", value)
+            if match:
+                # Second building uses the local number in parentheses.
+                identity = ("commercial", match[2] or match[1], "2" if match[2] else building)
+            else:
+                number = re.sub(r"^(?:кв|кл|м/м|мм)\.?\s*", "", value)
+                identity = (kind, number, building if kind == "commercial" else "")
+            for col, key in points.items():
+                targets[identity, key].add((ws.title, cell.row, col))
+    return targets
+
+
+def _journal_candidates(targets, apartment, point):
+    if not apartment or not point:
+        return ()
+    kind = apartment.premise_type or "apartment"
+    building = str(apartment.building or "").strip() if kind == "commercial" else ""
+    number = str(apartment.apartment_number or "").strip().lower()
+    identity = (kind, re.sub(r"^(?:кв|кл|м/м|мм)\.?\s*", "", number), building)
+    return targets.get((identity, str(point.point_number)), ())
+
+
+def _fit_journal_cell(ws, cell):
+    alignment = copy(cell.alignment)
+    alignment.wrap_text = True
+    alignment.vertical = "top"
+    cell.alignment = alignment
+    dim = ws.column_dimensions[cell.column_letter]
+    dim.width = max(dim.width or 0, 36)
+    lines = sum(max(1, ceil(len(line) / (dim.width * .75))) for line in str(cell.value).splitlines())
+    row = ws.row_dimensions[cell.row]
+    row.height = max(row.height or 0, min(408, lines * 21 + 6))
+
+
 def export_source_excel_with_strikes(source_path: str | None = None, project_name: str | None = None, project_id: int | None = None) -> Path:
     """Return a copy of the latest source Excel with CRM statuses applied to source cells."""
     source_file = resolve_source_excel_with_strikes_path(source_path=source_path, project_id=project_id)
@@ -1067,12 +1163,19 @@ def export_source_excel_with_strikes(source_path: str | None = None, project_nam
         cells[(sheet, task.source_row_index, column)].append(task)
 
     manual_tasks = []
+    targets = _journal_targets(wb) if unmatched else {}
     for task in unmatched:
         candidates = [
             (sheet, row, column)
             for sheet, row in rows.get(task.apartment_id, ())
             for column in columns.get((sheet, task.work_point_id), ())
         ]
+        if not candidates:
+            candidates = list(_journal_candidates(targets, task.apartment, task.work_point))
+            if len(candidates) == 1:
+                sheet, row, col = candidates[0]
+                if wb[sheet].cell(row, col).value is not None and candidates[0] not in cells:
+                    candidates = []
         if task.apartment_id is not None and len(candidates) == 1:
             cells[candidates[0]].append(task)
         else:
@@ -1081,10 +1184,9 @@ def export_source_excel_with_strikes(source_path: str | None = None, project_nam
     for (sheet, row, column), cell_tasks in cells.items():
         ws = wb[sheet]
         cell = ws.cell(row=row, column=column)
-        is_tmc = _is_tmc_column(ws, column)
         lines = [
-            (_task_export_value(task, "", prefix_dash=task.is_done and not is_tmc),
-             task.is_done and not is_tmc)
+            (_apartment_task_export_value(task),
+             task.status == STATUS_DONE)
             for task in cell_tasks
         ]
         cell.value = "\n".join(value for value, _ in lines)
@@ -1099,18 +1201,22 @@ def export_source_excel_with_strikes(source_path: str | None = None, project_nam
                     parts.append("\n")
                 parts.append(TextBlock(InlineFont(strike=done), value))
             cell.value = CellRichText(parts)
+        _fit_journal_cell(ws, cell)
     if manual_tasks:
-        ws_manual = wb.create_sheet("Добавлено вручную")
+        # If a template cannot represent all tasks, open a complete register first.
+        ws_manual = wb.create_sheet("Все замечания", 0)
+        wb.active = ws_manual
+        manual_tasks = tasks
         ws_manual.append(["Помещение", "Пункт", "Замечание", "Статус", "Дата выполнения"])
         for task in manual_tasks:
             ws_manual.append([
                 _excel_premise_label(task.apartment) if task.apartment else "",
                 task.work_point.display_name if task.work_point else "",
-                _task_export_value(task, "", prefix_dash=task.is_done),
+                _apartment_task_export_value(task),
                 task.status_label(),
                 task.completed_date.strftime("%d.%m.%Y") if task.completed_date else "",
             ])
-            if task.is_done:
+            if task.status == STATUS_DONE:
                 ws_manual.cell(ws_manual.max_row, 3).font = Font(strike=True)
         apply_worksheet_style(ws_manual, [20, 36, 100, 20, 18])
     _remove_retired_columns(wb)
