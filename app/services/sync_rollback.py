@@ -5,7 +5,8 @@ import hashlib
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import or_, select
+from sqlalchemy import delete, or_, select, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm.exc import StaleDataError
 
 from app import db
@@ -134,6 +135,31 @@ def expired_sync_history():
 def prune_sync_history() -> int:
     """Remove expired versions and journal entries in the caller's transaction."""
     return expired_sync_history().delete(synchronize_session="fetch")
+
+
+def try_prune_sync_history() -> None:
+    """Best-effort retention in a separate, short transaction after import setup."""
+    from flask import current_app
+
+    table = SyncLog.__table__
+    cutoff = sync_history_cutoff()
+    expired = (table.c.started_at < cutoff, table.c.status != "running")
+    try:
+        with db.engine.connect() as connection:
+            mysql = connection.dialect.name in {"mysql", "mariadb"}
+            lock_name = "peredacha:sync_history:" + str(connection.engine.url.database or "")[:35]
+            if mysql and not connection.scalar(text("SELECT GET_LOCK(:name, 0)"), {"name": lock_name}):
+                return
+            try:
+                ids = connection.scalars(select(table.c.id).where(*expired).order_by(table.c.id).limit(50)).all()
+                if ids:
+                    connection.execute(delete(table).where(table.c.id.in_(ids), *expired))
+                connection.commit()
+            finally:
+                if mysql:
+                    connection.execute(text("SELECT RELEASE_LOCK(:name)"), {"name": lock_name})
+    except OperationalError:
+        current_app.logger.warning("Sync history cleanup deferred", exc_info=True)
 
 
 def build_project_rollback_data(project_id: int | None) -> str:

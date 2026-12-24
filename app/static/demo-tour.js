@@ -1,13 +1,13 @@
 (() => {
-  const storageKey = 'crm-demo-tour';
+  let storageKey;
   let active = false;
-  try { active = sessionStorage.getItem(storageKey) === '1'; } catch {}
   let target;
   let panel;
 
   function highlight() {
     const page = panel?.dataset.page;
     if (!panel || !active) return;
+    const mobile = panel.dataset.mobile === '1';
     const find = selector => [...document.querySelectorAll(selector)].find(node => node.getClientRects().length);
     const preview = find('.task-recognition-preview-form');
     const wizard = find('#contractorWizard [data-contractor-step-panel]:not([hidden])');
@@ -19,8 +19,28 @@
     const lessons = {
       'main.my_tasks': {
         title: 'Мои задачи',
-        text: 'В карточке задачи видны помещение, замечание и статус. «В работе» отмечает начало работ, а «Выполнено» — завершение.',
+        text: 'В карточке задачи видны помещение, замечание, срок и текущий статус.',
         target: find('[data-worker-task-card]') || find('.worker-day-head'),
+      },
+      'main.my_inspections': {
+        title: 'Осмотры сегодня',
+        text: 'На этой вкладке видно, на какое время и по каким помещениям запланированы осмотры.',
+        target: find('[data-worker-inspection]') || find('.worker-day-head'),
+      },
+      'main.dashboard': {
+        title: 'Главная',
+        text: 'Здесь собрана сводка объекта. Внизу экрана находятся разделы, доступные вашей роли.',
+        target: find('.dashboard-redesign-hero'),
+      },
+      'main.task_list': {
+        title: 'Замечания',
+        text: 'Откройте замечание, чтобы посмотреть помещение, описание и статус. Фильтры помогают найти нужные работы.',
+        target: find('.remarks-page-head'),
+      },
+      'main.apartments': {
+        title: 'Квартиры',
+        text: 'Выберите квартиру в списке, чтобы посмотреть её карточку, замечания и сведения об осмотре.',
+        target: find('.apartments-page'),
       },
       'main.task_recognition': {
         title: 'Распознавание актов',
@@ -64,8 +84,10 @@
       },
       'main.records': {
         title: 'Записи на осмотры',
-        text: '«Записать» рядом со свободным временем открывает форму записи на осмотр. «Скачать» выгружает расписание выбранного дня.',
-        target: find('[data-slot-book]') || find('.workflow-date-filter'),
+        text: mobile ? 'Выберите дату, чтобы посмотреть расписание и свободное время на осмотр.'
+          : '«Записать» рядом со свободным временем открывает форму записи на осмотр. «Скачать» выгружает расписание выбранного дня.',
+        target: mobile ? find('.workflow-date-filter') || find('[data-ajax-pagination-sync="records-heading"]')
+          : find('[data-slot-book]') || find('.workflow-date-filter'),
       },
       'main.work_report': {
         title: 'Отчёт по работам',
@@ -74,18 +96,22 @@
       },
       'main.appeals': {
         title: 'Обращения',
-        text: '«Создать обращение» открывает форму с помещением и описанием вопроса. В карточке обращения видны его детали и статус.',
-        target: find('a[href*="/appeals/new"]') || find('[data-appeals-filter]'),
+        text: mobile ? 'Откройте карточку, чтобы посмотреть помещение, суть обращения и его статус.'
+          : '«Создать обращение» открывает форму с помещением и описанием вопроса. В карточке обращения видны его детали и статус.',
+        target: mobile ? find('.workflow-appeal-card') || find('[data-appeals-filter]')
+          : find('a[href*="/appeals/new"]') || find('[data-appeals-filter]'),
       },
       'main.assignments': {
         title: 'Выдача задач',
-        text: '«Кому выдать» и «Дата выполнения» — поля назначения. Во вкладке «Выданные сотрудникам» видны назначенные задачи.',
-        target: find('.assignment-issue-panel') || find('.assignment-subtabs'),
+        text: mobile ? 'Во вкладке «Выданные сотрудникам» можно посмотреть исполнителей, сроки и назначенные задачи.'
+          : '«Кому выдать» и «Дата выполнения» — поля назначения. Во вкладке «Выданные сотрудникам» видны назначенные задачи.',
+        target: mobile ? find('.assignment-subtabs') : find('.assignment-issue-panel') || find('.assignment-subtabs'),
       },
       'main.glass_measurements': {
         title: 'Замеры',
-        text: '«Все» показывает замечания, «Заказать» — позиции для замера и оформления заказа, «Заказано» — оформленные заказы. На телефоне доступна вкладка «Заказано».',
-        target: find('.glass-tab-order a') || find('.glass-tab-ordered a') || find('.glass-page .page-title'),
+        text: mobile ? 'На вкладке «Заказано» можно посмотреть оформленные заказы, размеры и тип стеклопакета.'
+          : '«Все» показывает замечания, «Заказать» — позиции для замера и оформления заказа, «Заказано» — оформленные заказы.',
+        target: (mobile ? find('.glass-tab-ordered a') : find('.glass-tab-order a')) || find('.glass-page .page-title'),
       },
     };
     const lesson = index >= 0 ? lessons[page] : null;
@@ -124,7 +150,14 @@
     target?.removeAttribute('data-demo-tour-highlight');
     target = null;
     panel = current;
-    if (panel?.dataset.start === '1') {
+    if (!panel) return;
+    const nextKey = `crm-demo-tour:${panel.dataset.role}:${panel.dataset.mobile}`;
+    if (storageKey !== nextKey) {
+      storageKey = nextKey;
+      active = false;
+      try { active = sessionStorage.getItem(storageKey) === '1'; } catch {}
+    }
+    if (panel.dataset.start === '1') {
       active = true;
       try { sessionStorage.setItem(storageKey, '1'); } catch {}
     }

@@ -232,7 +232,7 @@ def export_source_excel_reconstructed(tasks: Iterable[Task], filename_prefix: st
                 task.apartment.finishing_type if task.apartment else "",
                 task.work_point.display_number if task.work_point else "",
                 task.work_point.display_name if task.work_point else "",
-                _task_export_value(task, task.source_cell_value or task.description or ""),
+                _task_export_value(task, task.source_cell_value or task.description or "", prefix_dash=task.is_done),
                 task.responsible.full_name if task.responsible else "",
             ]
         )
@@ -1038,40 +1038,67 @@ def export_source_excel_with_strikes(source_path: str | None = None, project_nam
 
     wb = load_workbook(source_file)
     inserted_columns_by_sheet = _normalize_source_work_point_headers(wb)
-    tasks = (
-        Task.query.filter(Task.is_done.is_(True))
-        .filter(Task.source_sheet_name.isnot(None))
-        .filter(Task.source_row_index.isnot(None))
-        .filter(Task.source_column_index.isnot(None))
-    )
-    if project_name:
-        tasks = tasks.filter(Task.project.has(name=project_name))
-    tasks = tasks.order_by(Task.updated_at.asc(), Task.id.asc()).all()
+    query = Task.query.filter(Task.is_archived.is_(False), Task.is_missing_in_latest_sync.is_(False))
+    if project_id is not None:
+        query = query.filter(Task.project_id == project_id)
+    elif project_name:
+        query = query.filter(Task.project.has(name=project_name))
+    tasks = query.order_by(Task.id.asc()).all()
+
+    # Imported tasks supply the premise rows and work-point columns in the
+    # original workbook. New CRM remarks can reuse unambiguous coordinates.
+    from collections import defaultdict
+
+    rows = defaultdict(set)
+    columns = defaultdict(set)
+    cells = defaultdict(list)
+    unmatched = []
     for task in tasks:
-        if not task.source_sheet_name or not task.source_row_index or not task.source_column_index:
+        sheet = task.source_sheet_name
+        if sheet not in wb.sheetnames or not task.source_row_index or not task.source_column_index:
+            unmatched.append(task)
             continue
-        if task.source_sheet_name not in wb.sheetnames:
+        column = _source_export_column_index(task, inserted_columns_by_sheet)
+        if column is None:
+            unmatched.append(task)
             continue
-        ws = wb[task.source_sheet_name]
-        source_column_index = _source_export_column_index(task, inserted_columns_by_sheet)
-        if source_column_index is None:
-            continue
-        cell = ws.cell(row=task.source_row_index, column=source_column_index)
-        cell.value = _task_export_value(task, cell.value)
-        if not _is_tmc_column(ws, source_column_index):
-            new_font = copy(cell.font)
-            new_font.strike = True
-            cell.font = new_font
-    manual_query = Task.query.filter(
-        (Task.is_done.is_(True) & Task.manually_edited.is_(True)) |
-        (Task.source_sheet_name == "manual_retired_point")
-    )
-    if project_name:
-        manual_query = manual_query.filter(Task.project.has(name=project_name))
-    manual_tasks = [
-        task for task in manual_query.order_by(Task.updated_at.asc(), Task.id.asc()).all()
-        if not task.source_sheet_name or not task.source_row_index or not task.source_column_index
-    ]
+        rows[task.apartment_id].add((sheet, task.source_row_index))
+        columns[(sheet, task.work_point_id)].add(column)
+        cells[(sheet, task.source_row_index, column)].append(task)
+
+    manual_tasks = []
+    for task in unmatched:
+        candidates = [
+            (sheet, row, column)
+            for sheet, row in rows.get(task.apartment_id, ())
+            for column in columns.get((sheet, task.work_point_id), ())
+        ]
+        if task.apartment_id is not None and len(candidates) == 1:
+            cells[candidates[0]].append(task)
+        else:
+            manual_tasks.append(task)
+
+    for (sheet, row, column), cell_tasks in cells.items():
+        ws = wb[sheet]
+        cell = ws.cell(row=row, column=column)
+        is_tmc = _is_tmc_column(ws, column)
+        lines = [
+            (_task_export_value(task, "", prefix_dash=task.is_done and not is_tmc),
+             task.is_done and not is_tmc)
+            for task in cell_tasks
+        ]
+        cell.value = "\n".join(value for value, _ in lines)
+        cell.data_type = "s"
+        font = copy(cell.font)
+        font.strike = all(done for _, done in lines)
+        cell.font = font
+        if any(done for _, done in lines) and not font.strike:
+            parts = []
+            for index, (value, done) in enumerate(lines):
+                if index:
+                    parts.append("\n")
+                parts.append(TextBlock(InlineFont(strike=done), value))
+            cell.value = CellRichText(parts)
     if manual_tasks:
         ws_manual = wb.create_sheet("Добавлено вручную")
         ws_manual.append(["Помещение", "Пункт", "Замечание", "Статус", "Дата выполнения"])
@@ -1079,10 +1106,12 @@ def export_source_excel_with_strikes(source_path: str | None = None, project_nam
             ws_manual.append([
                 _excel_premise_label(task.apartment) if task.apartment else "",
                 task.work_point.display_name if task.work_point else "",
-                task.description or task.source_cell_value or "",
+                _task_export_value(task, "", prefix_dash=task.is_done),
                 task.status_label(),
                 task.completed_date.strftime("%d.%m.%Y") if task.completed_date else "",
             ])
+            if task.is_done:
+                ws_manual.cell(ws_manual.max_row, 3).font = Font(strike=True)
         apply_worksheet_style(ws_manual, [20, 36, 100, 20, 18])
     _remove_retired_columns(wb)
     wb.save(target)

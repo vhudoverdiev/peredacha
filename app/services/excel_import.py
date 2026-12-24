@@ -31,7 +31,7 @@ from app.services.task_service import (
     value_at,
 )
 from app.services.changelog_service import log_change
-from app.services.sync_rollback import build_project_rollback_data, prune_sync_history
+from app.services.sync_rollback import build_project_rollback_data, try_prune_sync_history
 
 STALE_RUNNING_SYNC_AFTER = timedelta(minutes=12)
 SYNC_INTERRUPTED_MESSAGE = "Синхронизация не завершилась: процесс импорта был прерван или превысил допустимое время ожидания."
@@ -389,10 +389,10 @@ def preview_excel(path: Path, limit: int = 20) -> dict:
 def sync_excel_file(path: Path, sheet_name: str | None = None, project_name: str = "100 Квартал 7 очередь") -> dict:
     project = Project.query.filter_by(name=project_name).first()
     sync_log = SyncLog(source_type="excel", source_name=str(path), started_at=utc_now(), status="running", project_id=project.id if project else None)
-    prune_sync_history()
     sync_log.rollback_data = build_project_rollback_data(project.id if project else None)
     db.session.add(sync_log)
     db.session.commit()
+    try_prune_sync_history()
     sync_log_id = sync_log.id
     try:
         if sheet_name:

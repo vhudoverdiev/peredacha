@@ -2,6 +2,7 @@
 (() => {
   const prepared = new WeakSet();
   const pending = new WeakSet();
+  const csrfUrl = (document.documentElement.dataset.demoRoot || '') + '/csrf-token';
   document.addEventListener('submit', async event => {
     const form = event.target;
     if (!form.matches?.('form[data-refresh-csrf]')) return;
@@ -21,7 +22,7 @@
     window.addEventListener('pagehide', abortOnHide, { once: true });
     let submitted = false;
     try {
-      const response = await fetch('/csrf-token', { credentials: 'same-origin', cache: 'no-store',
+      const response = await fetch(csrfUrl, { credentials: 'same-origin', cache: 'no-store',
         signal: controller.signal, headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
       if (!response.ok) throw new Error('csrf-refresh-failed');
       const payload = await response.json();

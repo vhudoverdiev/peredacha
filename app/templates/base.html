@@ -1,7 +1,10 @@
 {% set layout_mode %}{% block layout_mode %}app{% endblock %}{% endset %}
 {% if request.endpoint == 'main.inspections' or request.args.get('hub') == '1' and request.endpoint in inspection_hub_endpoints %}{% set layout_mode = 'objects' %}{% endif %}
+{% set stock_logo_url = url_for('static', filename='brand-logo.png') %}
+{% set login_logo_url = stock_logo_url if site_branding.original else (crm_design_logos.get('login') or crm_design_logos.get('default') or crm_design_logos.get('header') or stock_logo_url) %}
+{% set loading_logo_url = (crm_design_logos.get('loading') or crm_design_logos.get('default') or crm_design_logos.get('header') or stock_logo_url) if current_user.is_authenticated else login_logo_url %}
 <!doctype html>
-<html lang="ru"{% if config.DEMO_MODE %} data-demo-mode{% endif %} class="{% if current_user.is_authenticated %}app-root{% else %}auth-root{% endif %}{% if current_user.is_authenticated and layout_mode.strip() == 'app' and current_user.role not in ['executor', 'painter', 'handyman', 'glazier'] %} desktop-shell-with-sidebar{% endif %}">
+<html lang="ru"{% if config.DEMO_MODE %} data-demo-mode data-demo-root="{{ request.script_root }}"{% endif %} class="{% if current_user.is_authenticated %}app-root{% else %}auth-root{% endif %}{% if current_user.is_authenticated and layout_mode.strip() == 'app' and current_user.role not in ['executor', 'painter', 'handyman', 'glazier'] %} desktop-shell-with-sidebar{% endif %}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
@@ -49,15 +52,16 @@
     (() => {
       if (typeof window.fetch !== 'function') return;
       const originalFetch = window.fetch;
+      const loginPath = {{ url_for('auth.login')|tojson }};
       let redirecting = false;
       window.fetch = function (...args) {
         return originalFetch.apply(this, args).then(response => {
           if (!redirecting && response.status === 401 &&
               response.headers.get('X-CRM-Auth-Required') === '1') {
             try {
-              const destination = new URL(response.headers.get('X-CRM-Login-URL') || '/login', window.location.origin);
-              if (destination.origin === window.location.origin && destination.pathname === '/login' &&
-                  window.location.pathname !== '/login') {
+              const destination = new URL(response.headers.get('X-CRM-Login-URL') || loginPath, window.location.origin);
+              if (destination.origin === window.location.origin && destination.pathname === loginPath &&
+                  window.location.pathname !== loginPath) {
                 redirecting = true;
                 try {
                   window.top.location.replace(destination.href);
@@ -74,17 +78,17 @@
   </script>
   <title>{% block title %}Передача{% endblock %}</title>
   {% set crm_tab_logo = crm_design_logos.get('tab') or crm_design_logos.get('header') or crm_design_logos.get('default') %}
-  {% set crm_default_tab_icon = '/apple-touch-icon.png?v=' ~ site_branding.icon_version %}
+  {% set crm_install_icon = url_for('public_apple_touch_icon', v=site_branding.icon_version) %}
   <link rel="icon" data-crm-tab-logo
-        data-default-logo="{{ crm_default_tab_icon }}"
-        href="{{ crm_tab_logo ~ '?format=favicon&v=2' if crm_tab_logo else crm_default_tab_icon }}"
+        data-default-logo="{{ site_branding.tab_icon_url }}"
+        href="{{ crm_tab_logo ~ '?format=favicon&v=3' if crm_tab_logo else site_branding.tab_icon_url }}"
         type="image/png" sizes="{{ '64x64' if crm_tab_logo else 'any' }}">
-  <link rel="apple-touch-icon" href="/apple-touch-icon.png?v={{ site_branding.icon_version }}">
-  <link rel="apple-touch-icon-precomposed" href="/apple-touch-icon.png?v={{ site_branding.icon_version }}">
+  <link rel="apple-touch-icon" href="{{ crm_install_icon }}">
+  <link rel="apple-touch-icon-precomposed" href="{{ crm_install_icon }}">
   <link rel="apple-touch-startup-image" href="{{ url_for('static', filename='apple-splash-1320x2868.png') }}?v=v608-iphone-16-pro-max-launch" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3)">
   <link rel="apple-touch-startup-image" href="{{ url_for('static', filename='apple-splash-1290x2796.png') }}?v=v607-solid-mobile-launch" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3)">
   <link rel="apple-touch-startup-image" href="{{ url_for('static', filename='apple-splash.png') }}?v=v607-solid-mobile-launch">
-  <link rel="manifest" href="{{ url_for('static', filename='site.webmanifest') }}?v=v473-safe-area-colors">
+  {% if not config.DEMO_MODE %}<link rel="manifest" href="{{ url_for('static', filename='site.webmanifest') }}?v=v473-safe-area-colors">{% endif %}
   <meta name="application-name" content="Передача">
   <meta name="apple-mobile-web-app-title" content="{{ site_branding.app_name }}">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -93,7 +97,7 @@
   <meta name="theme-color" content="{% if current_user.is_authenticated %}#111820{% else %}#f9fbf5{% endif %}">
   <meta name="msapplication-TileColor" content="{% if current_user.is_authenticated %}#111820{% else %}#f9fbf5{% endif %}">
   <meta name="msapplication-tap-highlight" content="no">
-  <link rel="preload" href="{{ crm_design_logos.get('loading') or crm_design_logos.get('default') or url_for('static', filename='brand-logo.png') }}" as="image" fetchpriority="high">
+  <link rel="preload" href="{{ loading_logo_url }}" as="image" fetchpriority="high">
   <link rel="preload" href="{{ url_for('static', filename='vendor/bootstrap/fonts/bootstrap-icons.woff2') }}?dd67030699838ea613ee6dbda90effa6" as="font" type="font/woff2" crossorigin>
   <script>
     window.__CRM_OFFLINE_MESSAGE__ = 'Не удается обновить. Показана сохраненная версия.';
@@ -997,7 +1001,7 @@
 
       if (!{{ (config.DEMO_MODE or false)|tojson }} && 'serviceWorker' in navigator && window.isSecureContext) {
         navigator.serviceWorker
-          .register('/service-worker.js?v=v376-mobile-toasts', { scope: '/', updateViaCache: 'none' })
+          .register('/service-worker.js?v=377', { scope: '/', updateViaCache: 'none' })
           .then(async registration => {
             const logos = {{ crm_design_logos|tojson }};
             const ready = await navigator.serviceWorker.ready;
@@ -1046,9 +1050,9 @@
   </script>
   <link href="{{ url_for('static', filename='vendor/bootstrap/bootstrap.min.css') }}?v=5.3.3" rel="stylesheet">
   <link href="{{ url_for('static', filename='vendor/bootstrap/bootstrap-icons.min.css') }}?v=1.11.3" rel="stylesheet">
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=v821-mobile-toasts">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=v822-mobile-demo">
   <link rel="stylesheet" href="{{ url_for('static', filename='mobile-only.css') }}?v=v102-mobile-chrome">
-  <link rel="stylesheet" href="{{ url_for('static', filename='desktop-only.css') }}?v=v80-issued-priority-controls">
+  <link rel="stylesheet" href="{{ url_for('static', filename='desktop-only.css') }}?v=v81-guarantee-label-wrap">
   <script>
     // A classic inline script waits for all previously parsed stylesheets.
     // Releasing the gate here guarantees that desktop body markup cannot be
@@ -1068,13 +1072,13 @@
 {% if current_user.is_authenticated %}<link rel="stylesheet" href="{{ url_for('static', filename='ai-assistant.css') }}?v=5">{% endif %}
 {% if current_user.is_authenticated %}
 <link rel="stylesheet" href="{{ url_for('static', filename='crm-design.css', v=8) }}">
-{% if config.DEMO_MODE %}<link rel="stylesheet" href="{{ url_for('static', filename='demo-tour.css', v=3) }}">
-<script defer src="{{ url_for('static', filename='demo-tour.js', v=4) }}"></script>{% endif %}
+{% if config.DEMO_MODE %}<link rel="stylesheet" href="{{ url_for('static', filename='demo-tour.css', v=4) }}">
+<script defer src="{{ url_for('static', filename='demo-tour.js', v=5) }}"></script>{% endif %}
 {% endif %}
 {% block extra_head %}{% endblock %}
 </head>
 <body class="{% if current_user.is_authenticated %}app-body{% else %}auth-body{% endif %}{% if current_user.is_authenticated and (current_user.role in ['executor', 'painter', 'handyman', 'glazier'] or (current_user.role not in ['executor', 'painter', 'handyman', 'glazier'] and ((current_project and request.endpoint not in ['main.object_new', 'main.object_edit', 'main.object_delete', 'main.object_delete_confirm', 'main.site_settings']) or request.endpoint in ['main.account', 'main.objects']))) %} has-mobile-project-topbar{% endif %}"{% if current_user.is_authenticated %} data-crm-design='{{ crm_design|default({})|tojson }}'{% if crm_design_preview %} data-crm-design-preview{% endif %}{% endif %} data-navigation-user="{{ current_user.id if current_user.is_authenticated else 0 }}" data-navigation-project="{{ current_project.id if current_project else 0 }}" data-tab-visit-url="{{ url_for('main.analytics_tab_open') }}">
-{% if current_user.is_authenticated %}<script src="{{ url_for('static', filename='crm-design.js', v=12) }}"></script>{% endif %}
+{% if current_user.is_authenticated %}<script src="{{ url_for('static', filename='crm-design.js', v=14) }}"></script>{% endif %}
 <script src="{{ url_for('static', filename='navigation-state.js') }}?v=4"></script>
 {% if current_user.is_authenticated %}<script src="{{ url_for('static', filename='project-context.js') }}?v=4"></script>{% endif %}
 <script src="{{ url_for('static', filename='page-navigation.js') }}?v=12"></script>
@@ -1085,7 +1089,7 @@
     <span class="mobile-standalone-boot-screen__ring mobile-standalone-boot-screen__ring--inner"></span>
     <span class="mobile-standalone-boot-screen__glow"></span>
     <div class="mobile-standalone-boot-screen__mark">
-      <img data-crm-logo="loading" data-default-logo="{{ url_for('static', filename='brand-logo.png') }}" src="{{ crm_design_logos.get('loading') or crm_design_logos.get('default') or url_for('static', filename='brand-logo.png') }}" width="82" height="82" style="display:block;width:82px;height:82px;max-width:82px;max-height:82px;object-fit:cover" decoding="sync" alt="">
+      <img data-crm-logo="loading" data-default-logo="{{ loading_logo_url }}" src="{{ loading_logo_url }}" width="82" height="82" style="display:block;width:82px;height:82px;max-width:82px;max-height:82px;object-fit:cover" decoding="sync" alt="">
     </div>
   </div>
 </div>
@@ -1105,7 +1109,7 @@
       <span></span>
       <span></span>
       <span></span>
-      <div class="mobile-loading-mark"><img class="mobile-loading-logo" data-crm-logo="loading" data-default-logo="{{ url_for('static', filename='brand-logo.png') }}" src="{{ crm_design_logos.get('loading') or crm_design_logos.get('default') or url_for('static', filename='brand-logo.png') }}" width="96" height="96" decoding="async" fetchpriority="high" alt=""></div>
+      <div class="mobile-loading-mark"><img class="mobile-loading-logo" src="{{ login_logo_url }}" width="96" height="96" decoding="async" fetchpriority="high" alt=""></div>
     </div>
   </div>
 </section>
@@ -1171,10 +1175,10 @@
   </select>
   <noscript><button class="btn btn-outline-secondary btn-sm" type="submit">Применить</button></noscript>
 </form>
-<form method="post" action="{{ url_for('demo_tour_start') }}" data-refresh-csrf>
+{% if demo_tour_pages %}<form method="post" action="{{ url_for('demo_tour_start') }}" data-refresh-csrf>
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <button class="btn btn-success remarks-page-primary-btn" type="submit"><i class="bi bi-compass me-2" aria-hidden="true"></i>Мини-обучение</button>
-</form>
+</form>{% endif %}
 </div>
 {% include "_demo_tour.html" %}
 {% endif %}
@@ -1608,7 +1612,7 @@
 <main class="auth-shell">
   <div class="auth-brand">
     <div class="auth-brand-main">
-      <div class="brand-mark"><img class="brand-mark-image" {% if not (site_branding.original or site_branding.get('login_logo') or site_branding.get('install_logo')) %}data-crm-logo="login"{% endif %} data-default-logo="{{ url_for('static', filename='brand-logo.png') }}" src="{{ url_for('static', filename='brand-logo.png') if site_branding.original else (crm_design_logos.get('login') or crm_design_logos.get('default') or url_for('static', filename='brand-logo.png')) }}" width="48" height="48" alt=""></div>
+      <div class="brand-mark"><img class="brand-mark-image" src="{{ login_logo_url }}" width="48" height="48" alt=""></div>
       <div class="auth-brand-title">{{ site_branding.login_title }}</div>
     </div>
   </div>
@@ -1707,7 +1711,7 @@
 <script src="{{ url_for('static', filename='vendor/bootstrap/bootstrap.bundle.min.js') }}?v=5.3.3"></script>
   <script src="{{ url_for('static', filename='developer-news.js') }}?v=4"></script>
   <script src="{{ url_for('static', filename='time-entry.js') }}?v=3"></script>
-  <script src="{{ url_for('static', filename='form-csrf.js') }}?v=1"></script>
+  <script src="{{ url_for('static', filename='form-csrf.js') }}?v=2"></script>
   <script src="{{ url_for('static', filename='remark-suggestions.js') }}?v=5-point-numbering"></script>
   {% if not config.DEMO_MODE and (not current_user.is_authenticated or current_user.role in ['painter','glazier','handyman']) %}
   <script src="{{ url_for('static', filename='worker-offline-store.js') }}?v=1"></script>

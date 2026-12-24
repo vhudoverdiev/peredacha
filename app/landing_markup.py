@@ -6,16 +6,25 @@ import shutil
 from tempfile import NamedTemporaryFile
 
 EDITOR_TAGS = """  <link rel="stylesheet" href="landing-editor.css?v=9">
-  <script src="landing-content.js?v=16" defer></script>
+  <script src="landing-content.js?v=17" defer></script>
   <style id="landing-glow-initial">
     :root:not([data-landing-content-ready]) :is(.ambient--lime, .ambient--ring, .stage-ring) {
       visibility: hidden;
     }
   </style>
 """
+STOCK_FAVICON_TAGS = (
+    '<link rel="icon" href="assets/favicon.ico?v=stock-1" sizes="any">\n'
+    '  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png?v=stock-1">'
+)
 
 
 def connect_editor(markup):
+    markup = markup.replace(
+        '<link rel="icon" type="image/png" href="/landing-logo.png?v=tab-2">',
+        STOCK_FAVICON_TAGS,
+        1,
+    )
     # The published HTML is preserved during deployment, so update its login
     # target when reconnecting the editor on the new domain.
     markup = markup.replace(

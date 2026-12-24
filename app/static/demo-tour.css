@@ -28,10 +28,8 @@
   scroll-margin-block: 6rem;
 }
 
-@media (max-width: 575px) {
-  .demo-tour {
-    inset-block-start: auto;
-    inset-block-end: calc(5rem + env(safe-area-inset-bottom));
-    max-height: 38dvh;
-  }
+.demo-tour[data-mobile="1"] {
+  inset-block-start: auto;
+  inset-block-end: calc(var(--ref-mobile-nav-height, 72px) + max(.85rem, env(safe-area-inset-bottom)));
+  max-height: 38dvh;
 }

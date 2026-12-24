@@ -9,11 +9,12 @@
   const keys = ['page', ...Object.keys(targets), 'radius'];
 
   const buttonSelector = 'button, input[type="submit"], input[type="button"], a.btn, a[role="button"], a.object-action';
-  const defaultLogo = '/static/brand-logo.png';
+  const root = document.documentElement.dataset.demoRoot || '';
+  const defaultLogo = root + '/static/brand-logo.png';
   let activeDesign = {};
 
   function logoUrl(filename, fallback = defaultLogo) {
-    return /^[a-f0-9]{64}\.webp$/.test(filename || '') ? '/crm-design-assets/' + filename : fallback;
+    return /^[a-f0-9]{64}\.webp$/.test(filename || '') ? root + '/crm-design-assets/' + filename : fallback;
   }
 
   function buttonKey(button) {
@@ -54,8 +55,8 @@
     const favicon = document.querySelector('[data-crm-tab-logo]');
     if (favicon) {
       const filename = logoFor(activeDesign, 'tab');
-      const src = filename ? logoUrl(filename) + '?format=favicon&v=2' : favicon.dataset.defaultLogo;
-      favicon.type = filename ? 'image/png' : 'image/x-icon';
+      const src = filename ? logoUrl(filename) + '?format=favicon&v=3' : favicon.dataset.defaultLogo;
+      favicon.type = 'image/png';
       favicon.sizes.value = filename ? '64x64' : 'any';
       if (favicon.getAttribute('href') !== src) favicon.href = src;
     }

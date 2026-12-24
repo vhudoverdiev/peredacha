@@ -2142,3 +2142,23 @@ html.desktop-like-pointer body.app-body:has(.objects-page) .object-card {
    min-width:38px !important;
  }
 }
+
+
+/* Status labels may contain full contractor names, including after AJAX updates. */
+html.desktop-like-pointer body.app-body:has(.remarks-page-head)
+  .remarks-export-table-shell .task-table td.task-status-cell > .status-pill {
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
+  -webkit-line-clamp: unset !important;
+  line-clamp: unset !important;
+  white-space: normal !important;
+  overflow-wrap: anywhere !important;
+  border-radius: .85rem !important;
+}
+html.desktop-like-pointer body.app-body:has(.remarks-page-head)
+  .remarks-export-table-shell .task-table .contractor-status-line {
+  white-space: normal !important;
+  overflow: visible !important;
+  overflow-wrap: anywhere !important;
+}

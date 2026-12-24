@@ -127,6 +127,12 @@ def create_app(config_class=Config):
         if not _is_sqlite_database_uri(uri) and not _is_mysql_database_uri(uri):
             raise RuntimeError("Only MariaDB DATABASE_URL values are supported.")
 
+    if _is_mysql_database_uri(uri):
+        app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
+            "pool_pre_ping": True,
+            "pool_recycle": 300,
+            **app.config.get("SQLALCHEMY_ENGINE_OPTIONS", {}),
+        }
     db.init_app(app)
     migrate.init_app(app, db)
     @app.get("/favicon.ico")
@@ -241,17 +247,19 @@ def create_app(config_class=Config):
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "same-origin")
         response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        demo_mode = app.config.get("DEMO_MODE")
+        action_scope = request.url_root if demo_mode and request.script_root else "'self'"
         response.headers.setdefault(
             "Content-Security-Policy",
             "default-src 'self'; "
             "base-uri 'self'; "
-            "form-action 'self'; "
+            f"form-action {action_scope}; "
             f"frame-ancestors {frame_ancestors}; "
             "img-src 'self' data:; "
             "font-src 'self' data:; "
             "style-src 'self' 'unsafe-inline'; "
             "script-src 'self' 'unsafe-inline'; "
-            "connect-src 'self'",
+            f"connect-src {action_scope}",
         )
         if app.config.get("FORCE_HSTS") or request.is_secure:
             response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
@@ -265,9 +273,9 @@ def create_app(config_class=Config):
             response.headers["Cache-Control"] = "private, no-store, no-cache, must-revalidate, max-age=0"
             response.headers["Pragma"] = "no-cache"
             response.headers["Expires"] = "0"
-        if not is_static_asset and current_user.is_authenticated:
+        if not demo_mode and not is_static_asset and current_user.is_authenticated:
             response.headers['X-CRM-Account'] = str(current_user.id)
-        if not is_static_asset and response.mimetype == 'text/html':
+        if not demo_mode and not is_static_asset and response.mimetype == 'text/html':
             if current_user.is_authenticated and current_user.role in {'painter', 'glazier', 'handyman'}:
                 if request.endpoint == 'main.my_tasks' and response.status_code == 200:
                     import hashlib

@@ -1,5 +1,7 @@
 <aside class="demo-tour" data-demo-tour hidden aria-labelledby="demo-tour-title"
        data-page="{{ request.endpoint }}"
+       data-role="{{ current_user.role }}"
+       data-mobile="{{ '1' if is_mobile_phone_request else '0' }}"
        data-result="{{ request.args.get('tour_result', '') }}"
        data-start="{{ '1' if request.args.get('tour') in ('start', 'continue') else '0' }}"
        data-pages='{{ demo_tour_pages|tojson }}'>

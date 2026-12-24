@@ -99,8 +99,17 @@ def site_branding():
     result["hide_install"] = saved.get("hide_install") is True
     result["app_host"] = urlsplit(result["login_url"]).netloc
     result["install_url"] = urljoin(result["landing_url"], "install.html")
-    icon = result.get("install_logo") or _content()["images"].get("logo") or "default"
+    landing_logo = _content()["images"].get("logo")
+    icon = result.get("install_logo") or landing_logo or "default"
     result["icon_version"] = "original-v1" if original else "branding-" + icon
+    default_tab_icon = url_for("landing_public.stock_favicon", v="stock-1")
+    published_logo = landing_logo if landing_logo and not original and _active_version() != "stock" else None
+    for key, logo in (
+        ("tab_icon_url", result.get("login_logo") or result.get("install_logo") or published_logo),
+        ("install_tab_icon_url", result.get("install_logo") or published_logo),
+    ):
+        result[key] = (url_for("landing_public.asset", filename=logo, format="favicon", v=3)
+                       if logo else default_tab_icon)
     return result
 
 
@@ -490,6 +499,11 @@ def asset(filename):
         response = send_from_directory(_asset_dir(), filename, mimetype="image/webp", max_age=31536000)
     response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
     return response
+
+
+@public_bp.get("/assets/favicon-32x32.png")
+def stock_favicon():
+    return send_from_directory(LANDING_DIR / "assets", "favicon-32x32.png")
 
 
 @public_bp.get("/landing-logo.png")

@@ -171,7 +171,7 @@ def _merged_catalog(engine, maximum, occurrences):
     from app.models import RemarkLibraryEntry
     base=get_base_catalog()
     merged={normalize(entry['text']):dict(entry,points=list(entry['points'])) for entry in base.entries}
-    for row in RemarkLibraryEntry.query.order_by(RemarkLibraryEntry.id).all():
+    for row in RemarkLibraryEntry.query.order_by(RemarkLibraryEntry.id).yield_per(500):
         from app.services.remark_text_cleaning import strip_worker_marker
         text=strip_worker_marker(row.text)
         key=normalize(text); points=json.loads(row.points_json)

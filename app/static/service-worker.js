@@ -1,5 +1,5 @@
 importScripts('/static/worker-offline-store.js?v=1');
-const STATIC_CACHE = 'peredacha-static-v375-mobile-toasts';
+const STATIC_CACHE = 'peredacha-static-v376-mobile-demo';
 const LOGO_CACHE = 'peredacha-published-logos-v1';
 const LOGO_PATH = /^\/crm-design-assets\/[a-f0-9]{64}\.webp$/;
 const OFFLINE_LOADING_LOGO = '/static/brand-logo.png';
@@ -18,16 +18,16 @@ const STATIC_ASSETS = [
   '/static/vendor/bootstrap/bootstrap.bundle.min.js?v=5.3.3',
   '/static/vendor/bootstrap/fonts/bootstrap-icons.woff2?dd67030699838ea613ee6dbda90effa6',
   '/static/vendor/bootstrap/fonts/bootstrap-icons.woff?dd67030699838ea613ee6dbda90effa6',
-  '/static/style.css?v=v821-mobile-toasts',
+  '/static/style.css?v=v822-mobile-demo',
   '/static/workflows.css?v=32-mobile-shortcuts',
   '/static/mobile-only.css?v=v102-mobile-chrome',
-  '/static/desktop-only.css?v=v80-issued-priority-controls',
+  '/static/desktop-only.css?v=v81-guarantee-label-wrap',
   '/static/worker-offline-store.js?v=1',
   '/static/worker-offline.js?v=5',
   '/static/script.js?v=v739-developer-navigation',
   '/static/navigation-state.js?v=4',
   '/static/page-navigation.js?v=11',
-  '/static/form-csrf.js?v=1',
+  '/static/form-csrf.js?v=2',
   '/static/remark-suggestions.js?v=5-point-numbering',
   '/static/time-entry.js?v=3',
   '/static/remark-suggestions.css?v=3',
@@ -251,7 +251,7 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const { request } = event;
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return;
+  if (url.origin !== self.location.origin || /^\/[a-f0-9]{32}(?:\/|$)/.test(url.pathname)) return;
   if (url.pathname === '/logout' && request.method === 'POST') {
     event.respondWith(fetch(request).then(async response=>{if(response.ok)await clearWorkerSnapshots();return response;}));
     return;

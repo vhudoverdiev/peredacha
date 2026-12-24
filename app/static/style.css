@@ -40046,7 +40046,7 @@ html.desktop-like-pointer body.app-body .settings-standalone-layout > .objects-t
   html.mobile-viewport body.app-body .mobile-shell-brand,
   html.adaptive-mobile-viewport body.app-body .mobile-shell-brand {
     background-color: transparent !important;
-    background-image: url("brand-logo.png") !important;
+    background-image: none !important;
     background-position: center !important;
     background-repeat: no-repeat !important;
     background-size: cover !important;
@@ -40056,7 +40056,7 @@ html.desktop-like-pointer body.app-body .settings-standalone-layout > .objects-t
 
   html.mobile-viewport body.app-body .mobile-shell-brand .mobile-top-avatar-logo,
   html.adaptive-mobile-viewport body.app-body .mobile-shell-brand .mobile-top-avatar-logo {
-    opacity: 0 !important;
+    opacity: 1 !important;
   }
 
   html.mobile-viewport body.app-body .mobile-bottom-nav .mobile-nav-item,
@@ -40515,14 +40515,14 @@ html.desktop-like-pointer body.app-body:has(.apartments-page) .floating-error-co
 
   html.mobile-viewport body.app-body a.mobile-top-avatar.mobile-shell-brand,
   html.adaptive-mobile-viewport body.app-body a.mobile-top-avatar.mobile-shell-brand {
-    background: url("brand-logo.png") center / cover no-repeat !important;
+    background: transparent !important;
     background-color: transparent !important;
     box-shadow: 0 10px 18px rgba(15, 23, 42, .18) !important;
   }
 
   html.mobile-viewport body.app-body a.mobile-top-avatar.mobile-shell-brand .mobile-top-avatar-logo,
   html.adaptive-mobile-viewport body.app-body a.mobile-top-avatar.mobile-shell-brand .mobile-top-avatar-logo {
-    opacity: 0 !important;
+    opacity: 1 !important;
   }
 }
 
@@ -43951,10 +43951,8 @@ body.auth-body .auth-shell .auth-footer .auth-footer-line-main {
 
   html.mobile-viewport body.app-body .crm-toast-stack:not(.auth-flashes),
   html.adaptive-mobile-viewport body.app-body .crm-toast-stack:not(.auth-flashes) {
-    top: calc(var(--crm-mobile-shell-bar-height) + .88rem) !important;
     right: max(.78rem, env(safe-area-inset-right)) !important;
     left: max(.78rem, env(safe-area-inset-left)) !important;
-    bottom: auto !important;
     width: auto !important;
     max-width: none !important;
     height: auto !important;
@@ -60484,7 +60482,7 @@ body.app-body > .user-delete-overlay .confirm-modal-backdrop {
     top: auto !important;
     right: max(.78rem, env(safe-area-inset-right)) !important;
     left: max(.78rem, env(safe-area-inset-left)) !important;
-    bottom: calc(max(.85rem, env(safe-area-inset-bottom)) + 56px) !important;
+    bottom: calc(var(--ref-mobile-nav-height, 72px) + max(.85rem, env(safe-area-inset-bottom))) !important;
     width: auto !important;
     max-width: none !important;
   }

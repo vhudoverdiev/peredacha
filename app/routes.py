@@ -155,7 +155,7 @@ from app.services.task_service import (
     non_dop_agreement_work_point_clause,
 )
 from app.services.status_rules import is_problem_details_required
-from app.services.sync_rollback import apply_sync_rollback, build_project_rollback_data, prune_sync_history, sync_history_cutoff
+from app.services.sync_rollback import apply_sync_rollback, build_project_rollback_data, try_prune_sync_history, sync_history_cutoff
 from app.time_utils import to_moscow_datetime, utc_now
 from app.work_points import CONTRACTOR_POINT_LABELS
 from app.services.user_agent import (
@@ -8558,10 +8558,10 @@ def _start_snapshot_sync_log(*, project: Project | None, source_type: str, sourc
         status="running",
         project_id=project.id if project else None,
     )
-    prune_sync_history()
     sync_log.rollback_data = build_project_rollback_data(project.id if project else None)
     db.session.add(sync_log)
     db.session.commit()
+    try_prune_sync_history()
     return sync_log
 
 
@@ -8971,7 +8971,7 @@ def task_new():
 @bp.route("/tasks/recognition", methods=["GET", "POST"])
 @login_required
 def task_recognition():
-    if _is_mobile_phone_request() and not current_app.config.get("DEMO_MODE"):
+    if _is_mobile_phone_request():
         flash("Распознавание актов доступно только на компьютере. На телефоне добавьте замечания вручную.", "info")
         return redirect(url_for("main.task_new", mode="manual"))
 
@@ -12586,10 +12586,7 @@ def export_source_with_strikes():
             return redirect(url_for("main.objects"))
         source_path = get_setting(f"latest_excel_path_project_{project.id}")
         if not source_path:
-            if wants_json:
-                return jsonify({"ok": False, "message": "Для этого объекта ещё не загружали Excel с замечаниями."}), 400
-            flash("Для этого объекта ещё не загружали Excel с замечаниями.", "warning")
-            return redirect(url_for("main.upload_excel"))
+            raise FileNotFoundError("Для этого объекта ещё не загружали Excel с замечаниями.")
         resolved_source_path = resolve_source_excel_with_strikes_path(source_path=source_path, project_id=project.id)
         if str(resolved_source_path) != str(Path(source_path)):
             set_setting(f"latest_excel_path_project_{project.id}", str(resolved_source_path))
@@ -12602,7 +12599,7 @@ def export_source_with_strikes():
         return send_file(path, as_attachment=True, download_name=Path(path).name)
     except FileNotFoundError as exc:
         tasks = (
-            Task.query.filter(Task.project_id == project.id)
+            Task.query.filter(Task.project_id == project.id, Task.is_archived.is_(False), Task.is_missing_in_latest_sync.is_(False))
             .order_by(Task.apartment_id.asc(), Task.id.asc())
             .all()
         ) if project is not None else []

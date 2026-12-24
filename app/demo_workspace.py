@@ -63,10 +63,13 @@ def _claim_tour_start(database, address, secret_key):
 def demo_origin(value):
     parsed = urlsplit(value or "")
     host = parsed.hostname
-    if not host or parsed.username or parsed.password or parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+    mount = parsed.path.rstrip("/")
+    if not host or parsed.username or parsed.password or parsed.query or parsed.fragment:
+        return None
+    if mount and not re.fullmatch(r"/[a-f0-9]{32}", mount):
         return None
     if parsed.scheme == "https" or (parsed.scheme == "http" and host in {"localhost", "127.0.0.1"}):
-        return f"{parsed.scheme}://{parsed.netloc.lower()}"
+        return f"{parsed.scheme}://{parsed.netloc.lower()}{mount}"
     return None
 
 
@@ -237,18 +240,24 @@ def _tour_pages(user):
     from app.role_settings import allowed
     from app.routes import _is_mobile_phone_request, _mobile_phone_allowed_endpoints
 
+    is_phone = _is_mobile_phone_request()
     if user.role in WORKER_ROLES:
-        return {"main.my_tasks": url_for("main.my_tasks")}
-    endpoints = (
-        "task_recognition", "contractor_directory", "contractors_list", "avr",
-        "records", "work_report", "appeals", "assignments", "glass_measurements",
-    )
-    mobile = _mobile_phone_allowed_endpoints() if _is_mobile_phone_request() else None
+        endpoints = ("my_tasks", "my_inspections") if is_phone else ("my_tasks",)
+    elif is_phone:
+        endpoints = ("dashboard", "task_list", "apartments", "assignments", "appeals", "records", "glass_measurements")
+    else:
+        endpoints = (
+            "task_recognition", "contractor_directory", "contractors_list", "avr",
+            "records", "work_report", "appeals", "assignments", "glass_measurements",
+        )
+    mobile = _mobile_phone_allowed_endpoints() if is_phone else None
     pages = {}
     for name in endpoints:
         endpoint = f"main.{name}"
         if allowed(user, endpoint) and (mobile is None or endpoint in mobile):
             params = {"tour_contractor": 1} if name == "contractors_list" else {}
+            if is_phone and name == "glass_measurements":
+                params["tab"] = "ordered"
             pages[endpoint] = url_for(endpoint, **params)
     return pages
 
@@ -261,7 +270,7 @@ def _start_tour(user):
     return redirect(f"{first_page}{separator}tour=start", code=303)
 
 
-def _open_workspace(folder, secret, secure):
+def _open_workspace(folder, secret, secure, cookie_path):
     from app import create_app
 
     class DemoConfig(Config):
@@ -274,6 +283,8 @@ def _open_workspace(folder, secret, secure):
         DEMO_ORIGIN = ""
         SESSION_COOKIE_NAME = "peredacha_demo_session"
         REMEMBER_COOKIE_NAME = "peredacha_demo_remember"
+        SESSION_COOKIE_PATH = cookie_path
+        REMEMBER_COOKIE_PATH = cookie_path
         SESSION_COOKIE_SECURE = secure
         REMEMBER_COOKIE_SECURE = secure
         TRUSTED_PROXY_COUNT = 0
@@ -383,7 +394,10 @@ def install_demo_workspace(app):
     from app.demo_access import _active_demo, _signer
     from app.landing_editor import _asset_dir
 
-    host = urlsplit(origin).netloc
+    address = urlsplit(origin)
+    host = address.netloc
+    mount = address.path
+    cookie_path = mount or "/"
     secure = origin.startswith("https:")
     trusted_proxy_count = int(app.config.get("TRUSTED_PROXY_COUNT") or 0)
     normal_app = app.wsgi_app
@@ -434,7 +448,7 @@ def install_demo_workspace(app):
             secret_file = folder / ".secret"
             if not secret_file.exists():
                 secret_file.write_text(secrets.token_hex(32), encoding="ascii")
-            demo_app = _open_workspace(folder, secret_file.read_text(encoding="ascii"), secure)
+            demo_app = _open_workspace(folder, secret_file.read_text(encoding="ascii"), secure, cookie_path)
             demo_app.config.update(
                 DEMO_PUBLISHED_DESIGN=main_design,
                 DEMO_PUBLISHED_LOGO_DIR=main_logo_dir,
@@ -486,7 +500,15 @@ def install_demo_workspace(app):
     def middleware(environ, start_response):
         if environ.get("HTTP_HOST", "").lower() != host:
             return normal_app(environ, start_response)
+        if mount:
+            path = environ.get("PATH_INFO", "")
+            if path != mount and not path.startswith(mount + "/"):
+                return normal_app(environ, start_response)
+            environ = environ.copy()
+            environ["SCRIPT_NAME"] = environ.get("SCRIPT_NAME", "") + mount
+            environ["PATH_INFO"] = path[len(mount):] or "/"
         incoming = Request(environ)
+        entry = incoming.script_root + "/"
         if incoming.path in {"/service-worker.js", "/service-worker-reset"}:
             return Response(status=404)(environ, start_response)
         grant = grant_data(incoming.cookies.get(WORKSPACE_COOKIE))
@@ -494,7 +516,8 @@ def install_demo_workspace(app):
             # Migrate old per-visitor cookies to the single shared read-only demo.
             grant = (grant[0], PUBLIC_WORKSPACE_ID)
         if incoming.method in {"GET", "HEAD"} and incoming.path == "/" and (not grant or "_project" not in incoming.args):
-            return redirect(f"/demo/{PUBLIC_DEMO_GENERATION}?role=engineer", code=303)(environ, start_response)
+            target = f"{entry}demo/{PUBLIC_DEMO_GENERATION}?role=engineer"
+            return redirect(target, code=303)(environ, start_response)
         if incoming.method == "GET" and incoming.path.startswith("/demo/"):
             token = incoming.path.removeprefix("/demo/")
             if token == PUBLIC_DEMO_GENERATION:
@@ -506,14 +529,12 @@ def install_demo_workspace(app):
                 except BadSignature:
                     generation = None
             if active(generation):
-                workspace_id = PUBLIC_WORKSPACE_ID
-                if not workspace_id:
-                    return Response("Все демонстрационные кабинеты заняты.", status=503)(environ, start_response)
-                target = "/demo-session/engineer" if incoming.args.get("role") == "engineer" else "/demo-session/start"
-                response = redirect(target, code=303)
+                workspace_id = take_workspace()
+                target = "demo-session/engineer" if incoming.args.get("role") == "engineer" else "demo-session/start"
+                response = redirect(entry + target, code=303)
                 response.set_cookie(WORKSPACE_COOKIE, signer.dumps([generation, workspace_id]),
                                     max_age=WORKSPACE_COOKIE_MAX_AGE, httponly=True, secure=secure,
-                                    samesite="Lax", path="/")
+                                    samesite="Lax", path=cookie_path)
                 response.headers["Referrer-Policy"] = "no-referrer"
                 response.headers["Cache-Control"] = "private, no-store"
                 return response(environ, start_response)
@@ -526,11 +547,11 @@ def install_demo_workspace(app):
                 '<meta name="viewport" content="width=device-width, initial-scale=1">'
                 '<title>Вход в демо</title><main><h1>Демо не открылось</h1>'
                 '<p>Браузер не сохранил сессию демо. Попробуйте открыть её ещё раз.</p>'
-                '<p><a href="/">Открыть демо заново</a></p></main></html>',
+                f'<p><a href="{entry}">Открыть демо заново</a></p></main></html>',
                 status=409, content_type="text/html; charset=utf-8",
             )
         else:
-            response = redirect("/", code=303)
+            response = redirect(entry, code=303)
         response.headers["Cache-Control"] = "private, no-store"
         return response(environ, start_response)
 

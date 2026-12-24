@@ -13,7 +13,7 @@
       if (!isIphone && !isLocalPreview) window.location.replace({{ branding.landing_url|tojson }});
     })();
   </script>
-  <link rel="icon" href="/apple-touch-icon.png?v={{ branding.icon_version }}">
+  <link rel="icon" type="image/png" href="{{ branding.install_tab_icon_url }}">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png?v={{ branding.icon_version }}">
   <link rel="stylesheet" href="install.css?v=20260711-ios-install-guide-v10">
   <style>

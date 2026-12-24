@@ -101,7 +101,7 @@
     const draftPath = live && typeof source === 'string' && /^\/settings\/landing\/draft-assets\/[a-f0-9]{64}\.webp$/.test(source);
     const url = state.objectUrl || (path || draftPath ? new URL(source, api).href : null);
     for (const [node, original] of state.nodes) node.setAttribute('src', url ?? original);
-    const favicon = path ? url + '?format=favicon&v=2' : url;
+    const favicon = path ? url + '?format=favicon&v=3' : url;
     for (const [node, href, type, sizes] of state.icons) {
       node.setAttribute('href', favicon ?? href);
       for (const [attr, value] of [['type', path ? 'image/png' : (url ? null : type)], ['sizes', path ? '64x64' : (url ? null : sizes)]]) {
