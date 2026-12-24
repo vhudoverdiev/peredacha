@@ -92,9 +92,9 @@ def auto_adjust_row_heights(ws, *, min_row: int = 2) -> None:
         ws.column_dimensions[get_column_letter(column_idx)].width or 13
         for column_idx in range(1, ws.max_column + 1)
     ]
-    for row_idx in range(min_row, ws.max_row + 1):
+    for row_idx, row in enumerate(ws.iter_rows(min_row=min_row), min_row):
         height = estimate_excel_row_height(
-            [cell.value for cell in ws[row_idx]],
+            [cell.value for cell in row],
             widths,
         )
         current_height = ws.row_dimensions[row_idx].height or 0
@@ -234,20 +234,61 @@ def _legacy_parking(a):
             and a.premise_type == "apartment" and "машиномест" in normalize_premise_heading(parts[2]))
 
 
-def _parking_aliases(apartments):
-    """Only collapse an imported parking row into an unambiguous real parking space."""
+def _premise_aliases(apartments):
+    """Resolve legacy imports only when one canonical record exists in the same project."""
     from collections import defaultdict
 
-    def key(a):
-        number = re.sub(r"^(?:п|м/м|мм)\.?\s*", "", str(a.apartment_number or "").strip().lower())
-        return a.project_id, a.building or "", number
-
-    spaces = defaultdict(list)
+    canonical = defaultdict(list)
+    legacy = {}
     for a in apartments:
-        if a.premise_type == "parking" and a.apartment_number:
-            spaces[key(a)].append(a.id)
-    return {a.id: spaces[key(a)][0] for a in apartments
-            if _legacy_parking(a) and a.apartment_number and len(spaces[key(a)]) == 1}
+        number = str(a.apartment_number or "").strip().lower()
+        if not number:
+            continue
+        if _legacy_parking(a) or a.premise_type == "parking":
+            number = re.sub(r"^(?:п|м/м|мм)\.?\s*", "", number)
+            key = (a.project_id, "parking", a.building or "", number)
+            if _legacy_parking(a):
+                legacy[a.id] = key
+            else:
+                canonical[key].append(a.id)
+        elif a.premise_type == "commercial":
+            match = re.fullmatch(r"(\d+)(?:\s*\((\d+)\))?\s*ком\.?", number)
+            building = str(a.building or "1")
+            if match:
+                legacy[a.id] = (a.project_id, "commercial", "2" if match[2] else building, match[2] or match[1])
+            else:
+                canonical[a.project_id, "commercial", building, number].append(a.id)
+    return {old: canonical[key][0] for old, key in legacy.items() if len(canonical[key]) == 1}
+
+
+def _premise_ranges(premises):
+    """Compress only consecutive numbers within one building and premise type."""
+    from collections import defaultdict
+
+    groups = defaultdict(list)
+    other = []
+    for a in premises:
+        label = _excel_premise_label(a)
+        match = re.fullmatch(r"(Кв |П|Кл |Коммерция )([1-9]\d*)(?:/корпус (.+))?", label)
+        if not match:
+            other.append(label)
+            continue
+        groups[match[1], match[3] or a.building or ""].append(int(match[2]))
+    lines = []
+    names = {"Кв ": "Квартиры", "П": "Машино-места", "Кл ": "Кладовые", "Коммерция ": "Коммерция"}
+    for (prefix, building), numbers in groups.items():
+        spans = []
+        start = end = None
+        for n in sorted(numbers):
+            if end is None or n != end + 1:
+                if end is not None:
+                    spans.append(str(start) if start == end else f"с {start} по {end}")
+                start = n
+            end = n
+        spans.append(str(start) if start == end else f"с {start} по {end}")
+        title = names[prefix] + (f", корпус {building}" if building else "")
+        lines.append(title + " — " + ", ".join(spans))
+    return "\n".join(lines + other)
 
 
 def _build_project_matrix(wb, tasks, apartments, project_name):
@@ -258,7 +299,7 @@ def _build_project_matrix(wb, tasks, apartments, project_name):
     wb.active = ws
     points = {k: v for k, v in WORK_POINT_LABELS.items() if int(k) >= 10}
     grouped = defaultdict(list)
-    aliases = _parking_aliases(apartments)
+    aliases = _premise_aliases(apartments)
     premises = {a.id: a for a in apartments if a.id not in aliases}
     for task in tasks:
         key = _journal_key(task.work_point)
@@ -1623,18 +1664,19 @@ def contractor_directory_workbook(contractors, tasks, project_id):
             continue
         scopes = json.loads(contractor.point_apartments_json) if contractor.point_apartments_json else None
         premises = {a.id: a for a in contractor.apartments if a.project_id == project_id}
+        all_aliases = _premise_aliases(premises.values())
         assigned = set()
         total = 0
         for point in sorted(contractor.work_points, key=lambda p: p.display_number.zfill(5)):
             ids = scopes.get(str(point.id), []) if scopes is not None else premises
             selected = [premises[i] for i in set(map(int, ids)) if i in premises]
-            aliases = _parking_aliases(selected)
+            aliases = _premise_aliases(selected)
             selected = [a for a in selected if a.id not in aliases]
             selected.sort(key=lambda a: (a.premise_type or "", a.building or "", (a.apartment_number or "").zfill(8)))
             name = WORK_POINT_LABELS.get(str(point.point_number), point.display_name)
             subtotal = 0
             for a in selected:
-                assigned.add(a.id)
+                assigned.add(all_aliases.get(a.id, a.id))
                 count = counts[point.id, a.id] + sum(counts[point.id, old] for old, new in aliases.items() if new == a.id)
                 subtotal += count
                 details.append([_excel_premise_label(a), a.building, a.construction_number, a.floor,
@@ -1642,7 +1684,7 @@ def contractor_directory_workbook(contractors, tasks, project_id):
                                 contractor.contract_number, count])
             total += subtotal
             points.append([point.display_number, name, contractor.name, len(selected), subtotal,
-                           ", ".join(_excel_premise_label(a) for a in selected)])
+                           _premise_ranges(selected)])
         directory.append([contractor.name, contractor.director_full_name, contractor.legal_address,
                           contractor.contract_number, contractor.contract_date, contractor.formatted_emails,
                           len(contractor.work_points), len(assigned), total, contractor.created_at, contractor.updated_at])

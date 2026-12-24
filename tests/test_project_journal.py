@@ -90,3 +90,17 @@ class ParkingJournalTest(unittest.TestCase):
         self.assertNotIn("Разметка", rows[0])
         self.assertIn("Разметка", rows[1])
         self.assertEqual(export._excel_premise_label(legacy), "П1")
+
+    def test_ranges_keep_gaps_and_separate_parking(self):
+        from app.models import Apartment, Contractor, WorkPoint
+        rows = [Apartment(id=i, project_id=3, premise_type="apartment", apartment_number=str(i))
+                for i in [*range(1, 51), 53]]
+        rows.extend([Apartment(id=54, project_id=3, premise_type="parking", apartment_number="П1"),
+                     Apartment(id=55, project_id=3, premise_type="apartment", apartment_number="1",
+                               source_row_id="3|apartment|машино-место|row-7|1")])
+        firm = Contractor(project_id=3, name="Test", apartments=rows, work_points=[WorkPoint(id=1, point_number="10")])
+        book = load_workbook(export.contractor_directory_workbook([firm], [], 3))
+        self.assertEqual(book["По пунктам"]["F2"].value, "Квартиры — с 1 по 50, 53\nМашино-места — 1")
+        self.assertEqual(book["По пунктам"]["D2"].value, 52)
+        self.assertEqual(book["По помещениям"].max_row, 53)
+        self.assertEqual(book.active["H2"].value, 52)
