@@ -11,6 +11,7 @@ from openpyxl import load_workbook
 from werkzeug.datastructures import FileStorage
 from werkzeug.utils import secure_filename
 from app import db
+from app.services.uid_service import normalize_premise_heading
 from app.models import Project, SyncLog, Task, WorkPoint
 from app.time_utils import utc_now
 from app.services.task_service import (
@@ -314,7 +315,7 @@ def _rows_look_like_remark_sheet(rows: list[list[Any]]) -> bool:
 
 
 def _worksheet_looks_importable(sheet_name: str | None, rows: list[list[Any]]) -> bool:
-    normalized_sheet_name = normalize_text(sheet_name or "").replace("ё", "е")
+    normalized_sheet_name = normalize_premise_heading(sheet_name)
     if normalized_sheet_name == "авр" and any(
         [normalize_text(cell) for cell in normalize_header_row(row)[:3]] == ["обозначение в журнале", "контрольная дата", "заметка"]
         for row in rows[:10]

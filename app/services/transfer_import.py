@@ -12,6 +12,7 @@ from openpyxl import load_workbook
 from openpyxl.styles.colors import COLOR_INDEX
 
 from app import db
+from app.services.uid_service import normalize_premise_heading
 from app.models import Apartment, Project, SyncLog
 from app.time_utils import utc_now
 from app.services.task_service import (
@@ -106,7 +107,7 @@ def _normalize_transfer_apartment_number(value: Any) -> str | None:
 
 
 def _transfer_sheet_premise_type(title: str | None) -> str:
-    normalized = normalize_text(title or "").replace("ё", "е")
+    normalized = normalize_premise_heading(title)
     if "коммер" in normalized:
         return "commercial"
     if any(word in normalized for word in ("кладов", "кладоч", "кладовые", "кладовая")):

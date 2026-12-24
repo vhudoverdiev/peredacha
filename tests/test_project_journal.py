@@ -68,3 +68,25 @@ class JournalTest(unittest.TestCase):
         self.assertEqual(book.active["I2"].value, 1)
         self.assertEqual(book["По помещениям"].max_row, 3)
         self.assertEqual(book["По пунктам"]["D2"].value, 1)
+
+class ParkingJournalTest(unittest.TestCase):
+    def test_legacy_parking_never_becomes_second_flat(self):
+        from app.models import Apartment, Task, WorkPoint
+        from app.services.transfer_import import _transfer_sheet_premise_type
+        for title in ("Машино-место", "Машино место", "Машино–места", "Машиноместа"):
+            self.assertEqual(_transfer_sheet_premise_type(title), "parking")
+        flat = Apartment(id=1, project_id=3, premise_type="apartment", apartment_number="1",
+                         owner_name="Первый\nВторой")
+        legacy = Apartment(id=2, project_id=3, premise_type="apartment", apartment_number="1",
+                           source_row_id="3|apartment|машино-место|row-7|1")
+        space = Apartment(id=3, project_id=3, premise_type="parking", apartment_number="П1")
+        task = Task(apartment_id=2, apartment=legacy, work_point=WorkPoint(point_number="10"),
+                    status=STATUS_NOT_STARTED, description="Разметка")
+        book = Workbook()
+        export._build_project_matrix(book, [task], [flat, legacy, space], "Test")
+        rows = list(book.active.values)[4:]
+        self.assertEqual([r[0] for r in rows], ["Кв 1", "П1"])
+        self.assertEqual(rows[0][2], "Первый\nВторой")
+        self.assertNotIn("Разметка", rows[0])
+        self.assertIn("Разметка", rows[1])
+        self.assertEqual(export._excel_premise_label(legacy), "П1")

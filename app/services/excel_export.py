@@ -15,6 +15,7 @@ from openpyxl.cell.rich_text import CellRichText, TextBlock
 from openpyxl.cell.text import InlineFont
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import column_index_from_string, get_column_letter
+from app.services.uid_service import normalize_premise_heading
 from app.models import Apartment, SyncLog, Task, STATUS_DONE, STATUS_FINISHERS, STATUS_CONTRACTOR, STATUS_GUARANTEE, STATUS_CONCESSION
 from app.services.excel_import import inspect_remarks_workbook
 from app.services.filename import safe_filename_part
@@ -227,6 +228,28 @@ def _journal_key(point):
     return key if key in WORK_POINT_LABELS and int(key) >= 10 else (label or "25")
 
 
+def _legacy_parking(a):
+    parts = (getattr(a, "source_row_id", None) or "").split("|")
+    return (len(parts) == 5 and parts[1] == "apartment" and parts[3].startswith("row-")
+            and a.premise_type == "apartment" and "машиномест" in normalize_premise_heading(parts[2]))
+
+
+def _parking_aliases(apartments):
+    """Only collapse an imported parking row into an unambiguous real parking space."""
+    from collections import defaultdict
+
+    def key(a):
+        number = re.sub(r"^(?:п|м/м|мм)\.?\s*", "", str(a.apartment_number or "").strip().lower())
+        return a.project_id, a.building or "", number
+
+    spaces = defaultdict(list)
+    for a in apartments:
+        if a.premise_type == "parking" and a.apartment_number:
+            spaces[key(a)].append(a.id)
+    return {a.id: spaces[key(a)][0] for a in apartments
+            if _legacy_parking(a) and a.apartment_number and len(spaces[key(a)]) == 1}
+
+
 def _build_project_matrix(wb, tasks, apartments, project_name):
     from collections import defaultdict
     from app.work_points import display_point_number
@@ -235,12 +258,14 @@ def _build_project_matrix(wb, tasks, apartments, project_name):
     wb.active = ws
     points = {k: v for k, v in WORK_POINT_LABELS.items() if int(k) >= 10}
     grouped = defaultdict(list)
-    premises = {a.id: a for a in apartments}
+    aliases = _parking_aliases(apartments)
+    premises = {a.id: a for a in apartments if a.id not in aliases}
     for task in tasks:
         key = _journal_key(task.work_point)
         points.setdefault(key, key)
-        premises.setdefault(task.apartment_id, task.apartment)
-        grouped[task.apartment_id, key].append(task)
+        identity = aliases.get(task.apartment_id, task.apartment_id)
+        premises.setdefault(identity, task.apartment)
+        grouped[identity, key].append(task)
     headers = ["№ помещения", "Стр. №", "Собственник", "Номер телефона", "Вид отделки",
                "Дата осмотра", "АПП", "Срок устранения замечаний", "АВР"]
     ws.append(["Журнал замечаний по объекту строительства"])
@@ -263,6 +288,8 @@ def _build_project_matrix(wb, tasks, apartments, project_name):
         return (a.premise_type or "" if a else "unknown", int(number) if number.isdecimal() else 10**10, number)
 
     for row, (identity, a) in enumerate(sorted(premises.items(), key=order), 5):
+        if a and a.owner_name:
+            ws.row_dimensions[row].height = min(408, 18 * sum(max(1, ceil(len(line) / 30)) for line in a.owner_name.splitlines()))
         values = [_excel_premise_label(a), a.construction_number, a.owner_name, a.phone,
                   a.finishing_type, a.inspection_date, "Да" if a.is_app_mode else "",
                   a.remark_deadline_date, a.avr_signed_date] if a else ["Без помещения"]
@@ -293,6 +320,8 @@ def _excel_premise_label(apartment: Apartment | None) -> str:
     if apartment is None:
         return ""
     number = str(apartment.apartment_number or apartment.construction_number or f"ID {apartment.id}").strip()
+    if _legacy_parking(apartment):
+        return f"П{number}"
     if apartment.premise_type == "commercial":
         return _normalize_report_export_text(_excel_commercial_label(number, apartment.building))
     return _normalize_report_export_text(apartment.label())
@@ -785,6 +814,10 @@ def _normalize_source_work_point_headers(wb) -> dict[str, int]:
                 and merged_range.min_col <= column_index <= merged_range.max_col
             ):
                 ws.unmerge_cells(str(merged_range))
+        # insert_cols can shift merged placeholders away from their old ranges.
+        from openpyxl.cell import MergedCell
+        if isinstance(ws.cell(row_index, column_index), MergedCell):
+            del ws[f"{get_column_letter(column_index)}{row_index}"]
         return ws.cell(row=row_index, column=column_index)
 
     for ws in wb.worksheets:
@@ -1146,9 +1179,11 @@ def _journal_targets(wb):
 def _journal_candidates(targets, apartment, point):
     if not apartment or not point:
         return ()
-    kind = apartment.premise_type or "apartment"
+    kind = "parking" if _legacy_parking(apartment) else apartment.premise_type or "apartment"
     building = str(apartment.building or "").strip() if kind == "commercial" else ""
     number = str(apartment.apartment_number or "").strip().lower()
+    if kind == "parking":
+        number = re.sub(r"^п\s*(?=\d)", "", number)
     identity = (kind, re.sub(r"^(?:кв|кл|м/м|мм)\.?\s*", "", number), building)
     if kind == "commercial":
         match = re.search(r"(\d+)/корпус (\d+)", _excel_premise_label(apartment))
@@ -1202,6 +1237,9 @@ def export_source_excel_with_strikes(source_path: str | None = None, project_nam
     target = folder / f"{_safe_filename_part(project_name)}_{today}.xlsx"
 
     wb = load_workbook(source_file)
+    if not wb.views:
+        from openpyxl.workbook.views import BookView
+        wb.views = [BookView()]
     inserted_columns_by_sheet = _normalize_source_work_point_headers(wb)
     query = Task.query.filter(Task.is_archived.is_(False), Task.is_missing_in_latest_sync.is_(False))
     if project_id is not None:
@@ -1254,7 +1292,7 @@ def export_source_excel_with_strikes(source_path: str | None = None, project_nam
         ws = wb[sheet]
         _write_journal_cell(ws, ws.cell(row=row, column=column), cell_tasks)
     _remove_retired_columns(wb)
-    if manual_tasks or (cells and "Таблица" in wb.sheetnames and not any(key[0] == "Таблица" for key in cells)):
+    if manual_tasks or ("Таблица" in wb.sheetnames and any(key[0] != "Таблица" for key in cells)):
         apartments = Apartment.query.filter_by(project_id=project_id).all() if project_id else []
         _build_project_matrix(wb, tasks, apartments, project_name)
     elif cells:
@@ -1590,12 +1628,14 @@ def contractor_directory_workbook(contractors, tasks, project_id):
         for point in sorted(contractor.work_points, key=lambda p: p.display_number.zfill(5)):
             ids = scopes.get(str(point.id), []) if scopes is not None else premises
             selected = [premises[i] for i in set(map(int, ids)) if i in premises]
+            aliases = _parking_aliases(selected)
+            selected = [a for a in selected if a.id not in aliases]
             selected.sort(key=lambda a: (a.premise_type or "", a.building or "", (a.apartment_number or "").zfill(8)))
             name = WORK_POINT_LABELS.get(str(point.point_number), point.display_name)
             subtotal = 0
             for a in selected:
                 assigned.add(a.id)
-                count = counts[point.id, a.id]
+                count = counts[point.id, a.id] + sum(counts[point.id, old] for old, new in aliases.items() if new == a.id)
                 subtotal += count
                 details.append([_excel_premise_label(a), a.building, a.construction_number, a.floor,
                                 a.finishing_type, point.display_number, name, contractor.name,

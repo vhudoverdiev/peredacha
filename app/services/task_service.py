@@ -7,6 +7,7 @@ from typing import Any, Iterable
 
 from sqlalchemy import Integer, cast, case, func, or_, and_
 from app import db
+from app.services.uid_service import normalize_premise_heading
 from app.models import (
     AppSetting,
     Apartment,
@@ -1253,7 +1254,7 @@ def is_premise_section_marker(row: list[Any]) -> str | None:
         return "apartment"
     if first in {"кладовки", "кладовка", "кладовые", "кладовая"} and len(values) <= 2:
         return "storeroom"
-    if first in {"паркинг", "парковки", "парковка", "машиноместа", "машиноместо"} and len(values) <= 2:
+    if normalize_premise_heading(first) in {"паркинг", "парковки", "парковка", "машиноместа", "машиноместо"} and len(values) <= 2:
         return "parking"
     return None
 
@@ -2057,7 +2058,7 @@ def sync_rows(
 
     sync_time = utc_now()
 
-    normalized_sheet_name = normalize_text(sheet_name or "").replace("ё", "е")
+    normalized_sheet_name = normalize_premise_heading(sheet_name)
     if "коммер" in normalized_sheet_name:
         default_premise_type = "commercial"
     elif "клад" in normalized_sheet_name:

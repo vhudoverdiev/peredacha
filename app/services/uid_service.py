@@ -238,3 +238,8 @@ def cell_hash(value) -> str:
     # For conflict detection we need a hash sensitive to any change (even one character).
     raw = str(value or "").replace("\r\n", "\n").strip()
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def normalize_premise_heading(value) -> str:
+    """Match parking headers without changing persisted sheet identifiers."""
+    return re.sub(r"машино[\s‐‑–—-]+мест", "машиномест", normalize_text(value).replace("ё", "е"))
