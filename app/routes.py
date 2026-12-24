@@ -300,7 +300,7 @@ SECTION_LOCK_CHOICES = [
         "label": "Подрядчики",
         "icon": "bi-person-gear",
         "endpoints": {
-            "main.contractors_list", "main.contractors_export", "main.contractors_excel_selection",
+            "main.contractors_list", "main.contractor_directory_excel", "main.contractors_export", "main.contractors_excel_selection",
             "main.contractor_directory", "main.contractor_points", "main.contractor_response_statuses", "main.contractor_new", "main.contractor_edit", "main.contractor_delete",
         },
     },
@@ -3961,6 +3961,27 @@ def _filter_tasks_for_contractor(query, contractor: Contractor | None):
         Task.work_point_id.in_(work_point_ids),
         Task.apartment_id.in_(apartment_ids),
     )
+
+
+@bp.route("/contractors/directory.xlsx")
+@login_required
+def contractor_directory_excel():
+    from app.services.excel_export import contractor_directory_workbook
+    from app.services.filename import safe_filename_part
+
+    if current_user.role != "admin" or not can_export(current_user):
+        abort(403)
+    project = selected_project()
+    if project is None:
+        abort(400)
+    contractors = (Contractor.query.filter_by(project_id=project.id)
+                   .options(selectinload(Contractor.work_points), selectinload(Contractor.apartments))
+                   .order_by(Contractor.name, Contractor.id).all())
+    tasks = Task.query.with_entities(Task.project_id, Task.work_point_id, Task.apartment_id).filter_by(
+        project_id=project.id, is_archived=False, is_missing_in_latest_sync=False).all()
+    return send_file(contractor_directory_workbook(contractors, tasks, project.id),
+                     download_name=f"Подрядчики_{safe_filename_part(project.name, fallback='object')}.xlsx",
+                     as_attachment=True)
 
 
 @bp.route("/contractors/directory")

@@ -37,3 +37,34 @@ class JournalTest(unittest.TestCase):
             self.assertEqual(str(cell.value), "- 0\n1\n2 (гарантия)\n3 (отступное)\n4 (чистовики)")
             self.assertEqual([bool(part.font.strike) for part in cell.value if hasattr(part, "font")],
                              [True, False, False, False, False])
+
+    def test_matrix_keeps_unassigned_premises_and_groups_by_point(self):
+        from app.models import Apartment, WorkPoint, Task
+        a = Apartment(id=1, apartment_number="188", premise_type="apartment")
+        b = Apartment(id=2, apartment_number="191", premise_type="apartment")
+        point = WorkPoint(point_number="10", short_name="Вентиляция")
+        tasks = [Task(apartment_id=1, apartment=a, work_point=point, description=text, status=STATUS_NOT_STARTED)
+                 for text in ("Нет тяги", "Шум")]
+        book = Workbook()
+        book.active.title = "Таблица"
+        export._build_project_matrix(book, tasks, [a, b], "Neo")
+        sheet = book.active
+        self.assertEqual(sheet.max_row, 6)
+        col = next(c.column for c in sheet[3] if "Вентиляция" in str(c.value))
+        self.assertEqual(sheet.cell(5, col).value, "Нет тяги\nШум")
+        self.assertIsNone(sheet.cell(6, col).value)
+
+    def test_contractor_scopes(self):
+        from app.models import Contractor, WorkPoint, Apartment
+        a = Apartment(id=1, project_id=3, apartment_number="188", premise_type="apartment")
+        b = Apartment(id=2, project_id=3, apartment_number="191", premise_type="apartment")
+        p = WorkPoint(id=5, point_number="20")
+        q = WorkPoint(id=6, point_number="10")
+        firm = Contractor(project_id=3, name="=test", apartments=[a,b], work_points=[p,q],
+                          point_apartments_json='{"5":[1],"6":[2]}')
+        tasks = [SimpleNamespace(project_id=3, work_point_id=5, apartment_id=i) for i in (1,2)]
+        book = load_workbook(export.contractor_directory_workbook([firm], tasks, 3))
+        self.assertEqual(book.active["A2"].data_type, "s")
+        self.assertEqual(book.active["I2"].value, 1)
+        self.assertEqual(book["По помещениям"].max_row, 3)
+        self.assertEqual(book["По пунктам"]["D2"].value, 1)

@@ -213,36 +213,78 @@ def export_tasks_to_excel(tasks: Iterable[Task], filename_prefix: str = "tasks_e
     return path
 
 
+def _journal_key(point):
+    from app.services.remark_catalog import point_keys
+    if not point:
+        return "25"
+    label = getattr(point, "display_name", "")
+    keys = point_keys(label)
+    if len(keys) == 1:
+        return keys[0]
+    if _export_point_name(label).startswith("отступное тмц"):
+        return "26"
+    key = str(point.point_number)
+    return key if key in WORK_POINT_LABELS and int(key) >= 10 else (label or "25")
+
+
+def _build_project_matrix(wb, tasks, apartments, project_name):
+    from collections import defaultdict
+    from app.work_points import display_point_number
+
+    ws = wb.create_sheet("Таблица" if "Таблица" not in wb.sheetnames else "Журнал CRM", 0)
+    wb.active = ws
+    points = {k: v for k, v in WORK_POINT_LABELS.items() if int(k) >= 10}
+    grouped = defaultdict(list)
+    premises = {a.id: a for a in apartments}
+    for task in tasks:
+        key = _journal_key(task.work_point)
+        points.setdefault(key, key)
+        premises.setdefault(task.apartment_id, task.apartment)
+        grouped[task.apartment_id, key].append(task)
+    headers = ["№ помещения", "Стр. №", "Собственник", "Номер телефона", "Вид отделки",
+               "Дата осмотра", "АПП", "Срок устранения замечаний", "АВР"]
+    ws.append(["Журнал замечаний по объекту строительства"])
+    ws.append([project_name])
+    ws.append(headers + list(points.values()))
+    ws.append(list(range(1, 10)) + [display_point_number(k) if k in WORK_POINT_LABELS else "" for k in points])
+    for col, width in enumerate([19, 15, 36, 23, 18, 18, 15, 22, 15] + [36]*len(points), 1):
+        ws.column_dimensions[get_column_letter(col)].width = width
+    for row in ws.iter_rows(max_row=4):
+        for cell in row:
+            cell.fill = PatternFill("solid", fgColor="93C47D")
+            cell.font = Font(bold=True)
+            cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    ws.row_dimensions[3].height = 64
+    for i in (1, 2):
+        ws.merge_cells(start_row=i, end_row=i, start_column=1, end_column=9)
+    def order(item):
+        a = item[1]
+        number = str(a.apartment_number or "") if a else ""
+        return (a.premise_type or "" if a else "unknown", int(number) if number.isdecimal() else 10**10, number)
+
+    for row, (identity, a) in enumerate(sorted(premises.items(), key=order), 5):
+        values = [_excel_premise_label(a), a.construction_number, a.owner_name, a.phone,
+                  a.finishing_type, a.inspection_date, "Да" if a.is_app_mode else "",
+                  a.remark_deadline_date, a.avr_signed_date] if a else ["Без помещения"]
+        for col, value in enumerate(values, 1):
+            cell = ws.cell(row, col, value)
+            if isinstance(value, str):
+                cell.data_type = "s"
+            cell.alignment = Alignment(wrap_text=True, vertical="top")
+        for col, key in enumerate(points, 10):
+            if (identity, key) in grouped:
+                _write_journal_cell(ws, ws.cell(row, col), grouped[identity, key])
+    ws.freeze_panes = "C5"
+    ws.auto_filter.ref = f"A4:{get_column_letter(ws.max_column)}{ws.max_row}"
+
+
 def export_source_excel_reconstructed(tasks: Iterable[Task], filename_prefix: str) -> Path:
     tasks = list(tasks)
     path = build_export_path(filename_prefix)
-
     wb = Workbook()
-    ws = wb.active
-    ws.title = "Задачи CRM"
-    ws.append(SOURCE_EXPORT_HEADERS)
-
-    for task in tasks:
-        ws.append(
-            [
-                (_excel_premise_label(task.apartment) if task.apartment else ""),
-                task.apartment.construction_number if task.apartment else "",
-                task.apartment.owner_name if task.apartment else "",
-                task.apartment.phone if task.apartment else "",
-                task.apartment.finishing_type if task.apartment else "",
-                task.work_point.display_number if task.work_point else "",
-                task.work_point.display_name if task.work_point else "",
-                _apartment_task_export_value(task),
-                task.responsible.full_name if task.responsible else "",
-            ]
-        )
-        if task.status == STATUS_DONE:
-            for cell in ws[ws.max_row]:
-                new_font = copy(cell.font)
-                new_font.strike = True
-                cell.font = new_font
-
-    apply_worksheet_style(ws, [18, 18, 28, 18, 18, 10, 30, 100, 28])
+    wb.remove(wb.active)
+    apartments = Apartment.query.filter_by(project_id=tasks[0].project_id).all() if tasks else []
+    _build_project_matrix(wb, tasks, apartments, filename_prefix)
     wb.save(path)
     return path
 
@@ -1108,7 +1150,34 @@ def _journal_candidates(targets, apartment, point):
     building = str(apartment.building or "").strip() if kind == "commercial" else ""
     number = str(apartment.apartment_number or "").strip().lower()
     identity = (kind, re.sub(r"^(?:кв|кл|м/м|мм)\.?\s*", "", number), building)
-    return targets.get((identity, str(point.point_number)), ())
+    if kind == "commercial":
+        match = re.search(r"(\d+)/корпус (\d+)", _excel_premise_label(apartment))
+        if match:
+            identity = (kind, match[1], match[2])
+    return targets.get((identity, _journal_key(point)), ())
+
+
+def _write_journal_cell(ws, cell, cell_tasks):
+    lines = [
+        (_apartment_task_export_value(task),
+         task.status == STATUS_DONE)
+        for task in cell_tasks
+    ]
+    cell.value = "\n".join(value for value, _ in lines)
+    cell.data_type = "s"
+    font = copy(cell.font)
+    font.strike = all(done for _, done in lines)
+    cell.font = font
+    if any(done for _, done in lines) and not font.strike:
+        parts = []
+        for index, (value, done) in enumerate(lines):
+            if index:
+                parts.append("\n")
+            parts.append(TextBlock(InlineFont(strike=done), value))
+        cell.value = CellRichText(parts)
+    _fit_journal_cell(ws, cell)
+    if font.strike:
+        cell.fill = PatternFill("solid", fgColor="34A853")
 
 
 def _fit_journal_cell(ws, cell):
@@ -1149,7 +1218,14 @@ def export_source_excel_with_strikes(source_path: str | None = None, project_nam
     columns = defaultdict(set)
     cells = defaultdict(list)
     unmatched = []
+    targets = _journal_targets(wb)
     for task in tasks:
+        # Old imports can have shifted column numbers and stale cell text.
+        # Use the current journal's premise and work label before old coordinates.
+        mapped = _journal_candidates(targets, task.apartment, task.work_point)
+        if len(mapped) == 1:
+            cells[next(iter(mapped))].append(task)
+            continue
         sheet = task.source_sheet_name
         if sheet not in wb.sheetnames or not task.source_row_index or not task.source_column_index:
             unmatched.append(task)
@@ -1163,19 +1239,12 @@ def export_source_excel_with_strikes(source_path: str | None = None, project_nam
         cells[(sheet, task.source_row_index, column)].append(task)
 
     manual_tasks = []
-    targets = _journal_targets(wb) if unmatched else {}
     for task in unmatched:
         candidates = [
             (sheet, row, column)
             for sheet, row in rows.get(task.apartment_id, ())
             for column in columns.get((sheet, task.work_point_id), ())
         ]
-        if not candidates:
-            candidates = list(_journal_candidates(targets, task.apartment, task.work_point))
-            if len(candidates) == 1:
-                sheet, row, col = candidates[0]
-                if wb[sheet].cell(row, col).value is not None and candidates[0] not in cells:
-                    candidates = []
         if task.apartment_id is not None and len(candidates) == 1:
             cells[candidates[0]].append(task)
         else:
@@ -1183,43 +1252,13 @@ def export_source_excel_with_strikes(source_path: str | None = None, project_nam
 
     for (sheet, row, column), cell_tasks in cells.items():
         ws = wb[sheet]
-        cell = ws.cell(row=row, column=column)
-        lines = [
-            (_apartment_task_export_value(task),
-             task.status == STATUS_DONE)
-            for task in cell_tasks
-        ]
-        cell.value = "\n".join(value for value, _ in lines)
-        cell.data_type = "s"
-        font = copy(cell.font)
-        font.strike = all(done for _, done in lines)
-        cell.font = font
-        if any(done for _, done in lines) and not font.strike:
-            parts = []
-            for index, (value, done) in enumerate(lines):
-                if index:
-                    parts.append("\n")
-                parts.append(TextBlock(InlineFont(strike=done), value))
-            cell.value = CellRichText(parts)
-        _fit_journal_cell(ws, cell)
-    if manual_tasks:
-        # If a template cannot represent all tasks, open a complete register first.
-        ws_manual = wb.create_sheet("Все замечания", 0)
-        wb.active = ws_manual
-        manual_tasks = tasks
-        ws_manual.append(["Помещение", "Пункт", "Замечание", "Статус", "Дата выполнения"])
-        for task in manual_tasks:
-            ws_manual.append([
-                _excel_premise_label(task.apartment) if task.apartment else "",
-                task.work_point.display_name if task.work_point else "",
-                _apartment_task_export_value(task),
-                task.status_label(),
-                task.completed_date.strftime("%d.%m.%Y") if task.completed_date else "",
-            ])
-            if task.status == STATUS_DONE:
-                ws_manual.cell(ws_manual.max_row, 3).font = Font(strike=True)
-        apply_worksheet_style(ws_manual, [20, 36, 100, 20, 18])
+        _write_journal_cell(ws, ws.cell(row=row, column=column), cell_tasks)
     _remove_retired_columns(wb)
+    if manual_tasks or (cells and "Таблица" in wb.sheetnames and not any(key[0] == "Таблица" for key in cells)):
+        apartments = Apartment.query.filter_by(project_id=project_id).all() if project_id else []
+        _build_project_matrix(wb, tasks, apartments, project_name)
+    elif cells:
+        wb.active = wb["Таблица"] if "Таблица" in wb.sheetnames else wb[next(iter(cells))[0]]
     wb.save(target)
     return target
 
@@ -1521,3 +1560,64 @@ def export_apartment_source_table(apartments: Iterable[Apartment], tasks: Iterab
     if source is not None: source.close()
     workbook.close()
     return path
+
+
+def contractor_directory_workbook(contractors, tasks, project_id):
+    """Keep one row per point/premise assignment, including those without tasks."""
+    import json
+    from collections import Counter
+    from io import BytesIO
+
+    counts = Counter((t.work_point_id, t.apartment_id) for t in tasks if t.project_id == project_id)
+    book = Workbook()
+    directory = book.active
+    directory.title = "Подрядчики"
+    directory.append(["Подрядчик", "Директор", "Юридический адрес", "№ договора", "Дата договора",
+                      "Электронная почта", "Пунктов", "Помещений", "Замечаний", "Добавлен", "Обновлён"])
+    points = book.create_sheet("По пунктам")
+    points.append(["№ пункта", "Вид работ", "Подрядчик", "Помещений", "Замечаний", "Помещения"])
+    details = book.create_sheet("По помещениям")
+    details.append(["Помещение", "Корпус", "Стр. №", "Этаж", "Отделка", "№ пункта", "Вид работ",
+                    "Подрядчик", "№ договора", "Замечаний"])
+
+    for contractor in contractors:
+        if contractor.project_id != project_id:
+            continue
+        scopes = json.loads(contractor.point_apartments_json) if contractor.point_apartments_json else None
+        premises = {a.id: a for a in contractor.apartments if a.project_id == project_id}
+        assigned = set()
+        total = 0
+        for point in sorted(contractor.work_points, key=lambda p: p.display_number.zfill(5)):
+            ids = scopes.get(str(point.id), []) if scopes is not None else premises
+            selected = [premises[i] for i in set(map(int, ids)) if i in premises]
+            selected.sort(key=lambda a: (a.premise_type or "", a.building or "", (a.apartment_number or "").zfill(8)))
+            name = WORK_POINT_LABELS.get(str(point.point_number), point.display_name)
+            subtotal = 0
+            for a in selected:
+                assigned.add(a.id)
+                count = counts[point.id, a.id]
+                subtotal += count
+                details.append([_excel_premise_label(a), a.building, a.construction_number, a.floor,
+                                a.finishing_type, point.display_number, name, contractor.name,
+                                contractor.contract_number, count])
+            total += subtotal
+            points.append([point.display_number, name, contractor.name, len(selected), subtotal,
+                           ", ".join(_excel_premise_label(a) for a in selected)])
+        directory.append([contractor.name, contractor.director_full_name, contractor.legal_address,
+                          contractor.contract_number, contractor.contract_date, contractor.formatted_emails,
+                          len(contractor.work_points), len(assigned), total, contractor.created_at, contractor.updated_at])
+
+    for sheet, widths in [(directory, [38, 30, 46, 22, 18, 42, 14, 16, 16, 22, 22]),
+                          (points, [15, 46, 36, 16, 16, 90]), (details, [22, 14, 16, 10, 18, 14, 44, 36, 20, 16])]:
+        for row in sheet.iter_rows(min_row=2):
+            for cell in row:
+                if isinstance(cell.value, str):
+                    cell.data_type = "s"
+        apply_worksheet_style(sheet, widths)
+        for dimension in sheet.row_dimensions.values():
+            dimension.height = min(408, dimension.height or 24)
+        sheet.freeze_panes = "B2"
+    stream = BytesIO()
+    book.save(stream)
+    stream.seek(0)
+    return stream

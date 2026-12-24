@@ -1587,6 +1587,7 @@
           <ul class="dropdown-menu dropdown-menu-end">
             {% if current_project and current_user.role == 'admin' %}
             <li><a class="dropdown-item download-excel-btn" href="{{ url_for('main.export_source_with_strikes') }}" data-download-mode="fetch" data-loading-text="Готовим Excel..."><i class="bi bi-file-earmark-arrow-down me-2"></i>Скачать Excel</a></li>
+            <li><a class="dropdown-item download-excel-btn" href="{{ url_for('main.contractor_directory_excel') }}" data-download-mode="fetch" data-loading-text="Готовим Excel..."><i class="bi bi-file-earmark-arrow-down me-2"></i>Подрядчики Excel</a></li>
             <li><hr class="dropdown-divider"></li>
             {% endif %}
             <li><a class="dropdown-item" href="{{ url_for('main.account') }}"><i class="bi bi-person-circle me-2"></i>Аккаунт</a></li>
