@@ -362,8 +362,8 @@ def _build_project_matrix(wb, tasks, apartments, project_name):
                   a.remark_deadline_date, a.avr_signed_date] if a else ["Без помещения"]
         for col, value in enumerate(values, 1):
             cell = ws.cell(row, col, strip_invalid_xml_chars(value) if isinstance(value, str) else value)
-            if col == 7 and value is not None:
-                cell.number_format = "dd.mm.yyyy"
+            if 6 <= col <= 9 and value is not None:
+                cell.number_format = "dd.mm.yy"
             if isinstance(value, str):
                 cell.data_type = "s"
             cell.alignment = Alignment(wrap_text=True, vertical="top")

@@ -112,6 +112,7 @@ class ParkingJournalTest(unittest.TestCase):
         from app.models import Apartment
         signed = date(2026, 12, 2)
         rows = [Apartment(id=i, apartment_number=str(i), premise_type="apartment",
+                          inspection_date=signed, avr_signed_date=signed,
                           is_app_mode=i != 2, deadline_date=signed if i != 3 else None,
                           remark_deadline_date=date(2027, 1, 31)) for i in range(1, 4)]
         book = Workbook()
@@ -120,7 +121,9 @@ class ParkingJournalTest(unittest.TestCase):
         book.save(stream)
         sheet = load_workbook(stream).active
         self.assertEqual(sheet["G5"].value.date(), signed)
-        self.assertEqual(sheet["G5"].number_format, "dd.mm.yyyy")
+        for cell in sheet["F5:I5"][0]:
+            self.assertTrue(cell.is_date)
+            self.assertEqual(cell.number_format, "dd.mm.yy")
         self.assertIsNone(sheet["G6"].value)
         self.assertIsNone(sheet["G7"].value)
 
