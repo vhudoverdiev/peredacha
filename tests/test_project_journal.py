@@ -106,6 +106,22 @@ class ParkingJournalTest(unittest.TestCase):
         self.assertEqual(book["По помещениям"].max_row, 53)
         self.assertEqual(book.active["H2"].value, 52)
 
+    def test_split_contacts_and_effective_deadline(self):
+        from datetime import date
+        from app.models import Apartment
+        attrs = dict(project_id=2, premise_type="apartment", apartment_number="341")
+        day = date(2026, 10, 23)
+        contact = Apartment(id=1, **attrs, phone="+7000; +7000", inspection_date=day,
+                            deadline_date=day, is_app_mode=True)
+        main = Apartment(id=2, **attrs, construction_number="5-2-4")
+        for expected in [date(2026, 12, 22), date(2026, 12, 19)]:
+            book = Workbook()
+            export._build_project_matrix(book, [], [main, contact], "Test")
+            row, = list(book.active.values)[4:]
+            self.assertEqual(row[3], "+7000")
+            self.assertEqual(row[5:8], (day, day, expected))
+            contact.app_deadline_date = date(2026, 12, 19)
+
     def test_signed_app_date_roundtrip(self):
         from datetime import date
         from io import BytesIO

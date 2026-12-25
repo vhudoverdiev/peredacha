@@ -328,11 +328,11 @@ def _build_project_matrix(wb, tasks, apartments, project_name):
         identity = aliases.get(task.apartment_id, task.apartment_id)
         premises.setdefault(identity, task.apartment)
         grouped[identity, key].append(task)
-    signed_dates = {}
+    from app.routes import (_apartment_group_contact_values, _apartment_inspection_date,
+                            _group_remark_deadline, _group_avr_signed_date)
+    groups = defaultdict(list)
     for a in apartments:
-        if a.is_app_mode and a.deadline_date:
-            identity = aliases.get(a.id, a.id)
-            signed_dates[identity] = min(a.deadline_date, signed_dates.get(identity, a.deadline_date))
+        groups[aliases.get(a.id, a.id)].append(a)
     headers = ["№ помещения", "Стр. №", "Собственник", "Номер телефона", "Вид отделки",
                "Дата осмотра", "АПП", "Срок устранения замечаний", "АВР"]
     ws.append(["Журнал замечаний по объекту строительства"])
@@ -355,11 +355,20 @@ def _build_project_matrix(wb, tasks, apartments, project_name):
         return (a.premise_type or "" if a else "unknown", int(number) if number.isdecimal() else 10**10, number)
 
     for row, (identity, a) in enumerate(sorted(premises.items(), key=order), 5):
-        if a and a.owner_name:
-            ws.row_dimensions[row].height = min(408, 18 * sum(max(1, ceil(len(line) / 30)) for line in a.owner_name.splitlines()))
-        values = [_excel_premise_label(a), a.construction_number, a.owner_name, a.phone,
-                  a.finishing_type, a.inspection_date, signed_dates.get(identity),
-                  a.remark_deadline_date, a.avr_signed_date] if a else ["Без помещения"]
+        values = ["Без помещения"]
+        if a:
+            group = groups.get(identity) or [a]
+            phones = _apartment_group_contact_values(group, "phone")
+            owners = _apartment_group_contact_values(group, "owner_name")
+            signed = min((item.deadline_date for item in group
+                          if item.is_app_mode and item.deadline_date), default=None)
+            values = [_excel_premise_label(a), a.construction_number,
+                      "\n".join(owners) or a.owner_name, "\n".join(phones),
+                      a.finishing_type or next((item.finishing_type for item in group if item.finishing_type), None),
+                      _apartment_inspection_date(group), signed,
+                      _group_remark_deadline(group), _group_avr_signed_date(group)]
+            ws.row_dimensions[row].height = min(408, 18 * max(1, len(phones),
+                sum(max(1, ceil(len(line) / 30)) for line in owners)))
         for col, value in enumerate(values, 1):
             cell = ws.cell(row, col, strip_invalid_xml_chars(value) if isinstance(value, str) else value)
             if 6 <= col <= 9 and value is not None:
@@ -1293,9 +1302,9 @@ def _write_journal_cell(ws, cell, cell_tasks):
     if any(done for _, done in lines) and not font.strike:
         parts = []
         for index, (value, done) in enumerate(lines):
-            if index:
-                parts.append("\n")
-            parts.append(TextBlock(InlineFont(strike=done), value))
+            # Keep line breaks inside a formatted run for Excel on macOS.
+            parts.append(TextBlock(InlineFont(rFont="Calibri", sz=11, strike=done),
+                                   ("\n" if index else "") + value))
         cell.value = CellRichText(parts)
     _fit_journal_cell(ws, cell)
     if font.strike:
