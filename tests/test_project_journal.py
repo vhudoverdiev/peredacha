@@ -15,7 +15,8 @@ class JournalTest(unittest.TestCase):
     def test_blank_journal_mixed_statuses(self):
         app = Flask(__name__)
         with tempfile.TemporaryDirectory() as folder, app.app_context(), \
-                patch.object(export, "Task") as model:
+                patch.object(export, "Apartment") as apartments, patch.object(export, "Task") as model:
+            apartments.query.filter_by.return_value.first.return_value = None
             app.config["EXPORT_FOLDER"] = folder
             source = Path(folder) / "source.xlsx"
             book = Workbook()
@@ -104,3 +105,21 @@ class ParkingJournalTest(unittest.TestCase):
         self.assertEqual(book["По пунктам"]["D2"].value, 52)
         self.assertEqual(book["По помещениям"].max_row, 53)
         self.assertEqual(book.active["H2"].value, 52)
+
+    def test_signed_app_date_roundtrip(self):
+        from datetime import date
+        from io import BytesIO
+        from app.models import Apartment
+        signed = date(2026, 12, 2)
+        rows = [Apartment(id=i, apartment_number=str(i), premise_type="apartment",
+                          is_app_mode=i != 2, deadline_date=signed if i != 3 else None,
+                          remark_deadline_date=date(2027, 1, 31)) for i in range(1, 4)]
+        book = Workbook()
+        export._build_project_matrix(book, [], rows, "Test")
+        stream = BytesIO()
+        book.save(stream)
+        sheet = load_workbook(stream).active
+        self.assertEqual(sheet["G5"].value.date(), signed)
+        self.assertEqual(sheet["G5"].number_format, "dd.mm.yyyy")
+        self.assertIsNone(sheet["G6"].value)
+        self.assertIsNone(sheet["G7"].value)

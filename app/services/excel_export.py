@@ -332,10 +332,12 @@ def _build_project_matrix(wb, tasks, apartments, project_name):
         if a and a.owner_name:
             ws.row_dimensions[row].height = min(408, 18 * sum(max(1, ceil(len(line) / 30)) for line in a.owner_name.splitlines()))
         values = [_excel_premise_label(a), a.construction_number, a.owner_name, a.phone,
-                  a.finishing_type, a.inspection_date, "Да" if a.is_app_mode else "",
+                  a.finishing_type, a.inspection_date, a.deadline_date if a.is_app_mode else None,
                   a.remark_deadline_date, a.avr_signed_date] if a else ["Без помещения"]
         for col, value in enumerate(values, 1):
             cell = ws.cell(row, col, value)
+            if col == 7 and value is not None:
+                cell.number_format = "dd.mm.yyyy"
             if isinstance(value, str):
                 cell.data_type = "s"
             cell.alignment = Alignment(wrap_text=True, vertical="top")
@@ -1333,7 +1335,9 @@ def export_source_excel_with_strikes(source_path: str | None = None, project_nam
         ws = wb[sheet]
         _write_journal_cell(ws, ws.cell(row=row, column=column), cell_tasks)
     _remove_retired_columns(wb)
-    if manual_tasks or ("Таблица" in wb.sheetnames and any(key[0] != "Таблица" for key in cells)):
+    # Imported templates can have stale or empty APP columns even on rows without tasks.
+    has_app = project_id and Apartment.query.filter_by(project_id=project_id, is_app_mode=True).first() is not None
+    if has_app or manual_tasks or ("Таблица" in wb.sheetnames and any(key[0] != "Таблица" for key in cells)):
         apartments = Apartment.query.filter_by(project_id=project_id).all() if project_id else []
         _build_project_matrix(wb, tasks, apartments, project_name)
     elif cells:
