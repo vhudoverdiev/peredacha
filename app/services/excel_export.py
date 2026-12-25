@@ -320,7 +320,7 @@ def _build_project_matrix(wb, tasks, apartments, project_name):
     wb.active = ws
     points = {k: v for k, v in WORK_POINT_LABELS.items() if int(k) >= 10}
     grouped = defaultdict(list)
-    aliases = _premise_aliases(apartments)
+    aliases = _assignment_aliases(apartments)
     premises = {a.id: a for a in apartments if a.id not in aliases}
     for task in tasks:
         key = _journal_key(task.work_point)
@@ -328,6 +328,11 @@ def _build_project_matrix(wb, tasks, apartments, project_name):
         identity = aliases.get(task.apartment_id, task.apartment_id)
         premises.setdefault(identity, task.apartment)
         grouped[identity, key].append(task)
+    signed_dates = {}
+    for a in apartments:
+        if a.is_app_mode and a.deadline_date:
+            identity = aliases.get(a.id, a.id)
+            signed_dates[identity] = min(a.deadline_date, signed_dates.get(identity, a.deadline_date))
     headers = ["№ помещения", "Стр. №", "Собственник", "Номер телефона", "Вид отделки",
                "Дата осмотра", "АПП", "Срок устранения замечаний", "АВР"]
     ws.append(["Журнал замечаний по объекту строительства"])
@@ -353,10 +358,10 @@ def _build_project_matrix(wb, tasks, apartments, project_name):
         if a and a.owner_name:
             ws.row_dimensions[row].height = min(408, 18 * sum(max(1, ceil(len(line) / 30)) for line in a.owner_name.splitlines()))
         values = [_excel_premise_label(a), a.construction_number, a.owner_name, a.phone,
-                  a.finishing_type, a.inspection_date, a.deadline_date if a.is_app_mode else None,
+                  a.finishing_type, a.inspection_date, signed_dates.get(identity),
                   a.remark_deadline_date, a.avr_signed_date] if a else ["Без помещения"]
         for col, value in enumerate(values, 1):
-            cell = ws.cell(row, col, value)
+            cell = ws.cell(row, col, strip_invalid_xml_chars(value) if isinstance(value, str) else value)
             if col == 7 and value is not None:
                 cell.number_format = "dd.mm.yyyy"
             if isinstance(value, str):
@@ -367,6 +372,24 @@ def _build_project_matrix(wb, tasks, apartments, project_name):
                 _write_journal_cell(ws, ws.cell(row, col), grouped[identity, key])
     ws.freeze_panes = "C5"
     ws.auto_filter.ref = f"A4:{get_column_letter(ws.max_column)}{ws.max_row}"
+
+
+def project_journal_workbook(project):
+    """Build a clean workbook independent of source template XML and cached formulas."""
+    from io import BytesIO
+    from sqlalchemy.orm import selectinload
+
+    apartments = Apartment.query.filter_by(project_id=project.id).all()
+    tasks = (Task.query.filter_by(project_id=project.id, is_archived=False, is_missing_in_latest_sync=False)
+             .options(selectinload(Task.work_point), selectinload(Task.apartment)).order_by(Task.id).all())
+    book = Workbook()
+    book.remove(book.active)
+    _build_project_matrix(book, tasks, apartments, strip_invalid_xml_chars(project.name))
+    book.active.title = "Журнал CRM"
+    stream = BytesIO()
+    book.save(stream)
+    stream.seek(0)
+    return stream
 
 
 def export_source_excel_reconstructed(tasks: Iterable[Task], filename_prefix: str) -> Path:
@@ -1258,7 +1281,7 @@ def _journal_candidates(targets, apartment, point):
 
 def _write_journal_cell(ws, cell, cell_tasks):
     lines = [
-        (_apartment_task_export_value(task),
+        (strip_invalid_xml_chars(_apartment_task_export_value(task)),
          task.status == STATUS_DONE)
         for task in cell_tasks
     ]

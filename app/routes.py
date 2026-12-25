@@ -115,7 +115,7 @@ from app.services.avr_document import (
     safe_avr_filename,
 )
 from app.services.contractor_claim_docx import build_contractor_claim_docx
-from app.services.excel_export import _excel_premise_label, _safe_filename_part, auto_adjust_row_heights, build_export_path, export_glass_measurements_excel, export_remark_tasks_excel, export_report_tasks_excel, export_simple_tasks_excel, export_source_excel_reconstructed, export_source_excel_with_strikes, export_tasks_to_excel, resolve_source_excel_with_strikes_path
+from app.services.excel_export import _excel_premise_label, _safe_filename_part, auto_adjust_row_heights, build_export_path, export_glass_measurements_excel, export_remark_tasks_excel, export_report_tasks_excel, export_simple_tasks_excel, project_journal_workbook, export_tasks_to_excel
 from app.services.pdf_export import export_assignment_worker_pdf, export_table_pdf, export_tasks_pdf
 from app.services.excel_import import SYNC_INTERRUPTED_MESSAGE, inspect_remarks_workbook, mark_stale_running_sync_logs, preview_excel, save_upload, sync_excel_file
 from app.services.mapping_service import ensure_mapping_catalog_points, group_mapping_points, ensure_default_categories, is_dop_agreement_point, update_category_points
@@ -12605,33 +12605,8 @@ def export_source_with_strikes():
             if wants_json:
                 return jsonify({"ok": False, "message": "Сначала выберите объект."}), 400
             return redirect(url_for("main.objects"))
-        source_path = get_setting(f"latest_excel_path_project_{project.id}")
-        if not source_path:
-            raise FileNotFoundError("Для этого объекта ещё не загружали Excel с замечаниями.")
-        resolved_source_path = resolve_source_excel_with_strikes_path(source_path=source_path, project_id=project.id)
-        if str(resolved_source_path) != str(Path(source_path)):
-            set_setting(f"latest_excel_path_project_{project.id}", str(resolved_source_path))
-            db.session.commit()
-        path = export_source_excel_with_strikes(
-            source_path=str(resolved_source_path),
-            project_name=project.name,
-            project_id=project.id,
-        )
-        return send_file(path, as_attachment=True, download_name=Path(path).name)
-    except FileNotFoundError as exc:
-        tasks = (
-            Task.query.filter(Task.project_id == project.id, Task.is_archived.is_(False), Task.is_missing_in_latest_sync.is_(False))
-            .order_by(Task.apartment_id.asc(), Task.id.asc())
-            .all()
-        ) if project is not None else []
-        if tasks:
-            path = export_source_excel_reconstructed(tasks, filename_prefix=f"{project.name}_замечания")
-            return send_file(path, as_attachment=True, download_name=Path(path).name)
-        message = str(exc) or "Не удалось найти исходный Excel с замечаниями. Загрузите его заново."
-        if wants_json:
-            return jsonify({"ok": False, "message": message}), 400
-        flash(message, "warning")
-        return redirect(url_for("main.upload_excel"))
+        filename = f"{_safe_filename_part(project.name)}_{date.today().isoformat()}.xlsx"
+        return send_file(project_journal_workbook(project), as_attachment=True, download_name=filename)
     except Exception as exc:
         if wants_json:
             return jsonify({"ok": False, "message": str(exc) or "Не удалось подготовить Excel."}), 500
