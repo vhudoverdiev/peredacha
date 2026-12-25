@@ -261,6 +261,27 @@ def _premise_aliases(apartments):
     return {old: canonical[key][0] for old, key in legacy.items() if len(canonical[key]) == 1}
 
 
+def _assignment_aliases(premises):
+    """Match duplicate contractor assignments without changing the source records."""
+    from collections import defaultdict
+
+    aliases = _premise_aliases(premises)
+    groups = defaultdict(list)
+    for a in premises:
+        if a.id not in aliases and a.apartment_number and not _legacy_parking(a):
+            groups[a.project_id, a.premise_type, a.building or "", _excel_premise_label(a)].append(a)
+    for group in groups.values():
+        if len(group) < 2:
+            continue
+        if len({a.construction_number for a in group if a.construction_number}) > 1:
+            continue
+        primary = min(group, key=lambda a: (not a.construction_number, a.id))
+        for a in group:
+            if a.id != primary.id:
+                aliases[a.id] = primary.id
+    return {old: aliases.get(new, new) for old, new in aliases.items()}
+
+
 def _premise_ranges(premises):
     """Compress only consecutive numbers within one building and premise type."""
     from collections import defaultdict
@@ -279,7 +300,7 @@ def _premise_ranges(premises):
     for (prefix, building), numbers in groups.items():
         spans = []
         start = end = None
-        for n in sorted(numbers):
+        for n in sorted(set(numbers)):
             if end is None or n != end + 1:
                 if end is not None:
                     spans.append(str(start) if start == end else f"с {start} по {end}")
@@ -1668,13 +1689,13 @@ def contractor_directory_workbook(contractors, tasks, project_id):
             continue
         scopes = json.loads(contractor.point_apartments_json) if contractor.point_apartments_json else None
         premises = {a.id: a for a in contractor.apartments if a.project_id == project_id}
-        all_aliases = _premise_aliases(premises.values())
+        all_aliases = _assignment_aliases(premises.values())
         assigned = set()
         total = 0
         for point in sorted(contractor.work_points, key=lambda p: p.display_number.zfill(5)):
             ids = scopes.get(str(point.id), []) if scopes is not None else premises
             selected = [premises[i] for i in set(map(int, ids)) if i in premises]
-            aliases = _premise_aliases(selected)
+            aliases = _assignment_aliases(selected)
             selected = [a for a in selected if a.id not in aliases]
             selected.sort(key=lambda a: (a.premise_type or "", a.building or "", (a.apartment_number or "").zfill(8)))
             name = WORK_POINT_LABELS.get(str(point.point_number), point.display_name)

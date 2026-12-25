@@ -123,3 +123,16 @@ class ParkingJournalTest(unittest.TestCase):
         self.assertEqual(sheet["G5"].number_format, "dd.mm.yyyy")
         self.assertIsNone(sheet["G6"].value)
         self.assertIsNone(sheet["G7"].value)
+
+    def test_listva_duplicate_assignments(self):
+        from app.models import Apartment, Contractor, WorkPoint
+        rows = [Apartment(id=i, project_id=3, premise_type="apartment", apartment_number=str(356+i//2),
+                          construction_number=None if i%2 else f"5-4-{i//2+1}") for i in range(8)]
+        firm = Contractor(project_id=3, name="Test", apartments=rows, work_points=[WorkPoint(id=1, point_number="15")])
+        tasks = [SimpleNamespace(project_id=3, work_point_id=1, apartment_id=i) for i in (0,1,1)]
+        book = load_workbook(export.contractor_directory_workbook([firm], tasks, 3))
+        self.assertEqual(book["По пунктам"]["F2"].value, "Квартиры — с 356 по 359")
+        self.assertEqual(book["По пунктам"]["D2"].value, 4)
+        self.assertEqual(book["По помещениям"].max_row, 5)
+        self.assertEqual(book["По помещениям"]["J2"].value, 3)
+        self.assertEqual(book["По помещениям"]["C2"].value, "5-4-1")
